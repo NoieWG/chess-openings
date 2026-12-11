@@ -1,0 +1,2660 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Дебюты — шахматный тренер</title>
+  <!-- Telegram WebApp SDK. Вне Telegram просто не инициализируется — приложение работает в обычном браузере. -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+/* Тема берётся из Telegram (--tg-theme-*), вне Telegram — светлая/тёмная по системе. */
+:root {
+  --fb-bg: #ffffff; --fb-text: #111418; --fb-hint: #707985; --fb-link: #2b7de9;
+  --fb-btn: #2b7de9; --fb-btn-text: #ffffff; --fb-sec: #f1f3f6; --fb-section: #ffffff;
+  --bg: var(--tg-theme-bg-color, var(--fb-bg));
+  --text: var(--tg-theme-text-color, var(--fb-text));
+  --hint: var(--tg-theme-hint-color, var(--fb-hint));
+  --accent: var(--tg-theme-button-color, var(--fb-btn));
+  --accent-text: var(--tg-theme-button-text-color, var(--fb-btn-text));
+  --sec-bg: var(--tg-theme-secondary-bg-color, var(--fb-sec));
+  --section: var(--tg-theme-section-bg-color, var(--fb-section));
+  --border: color-mix(in srgb, var(--text) 10%, transparent);
+  --sq-light: #eedcb5; --sq-dark: #b58863;
+  --ok: #2e9e44; --info: #3a8ee6; --muted: #8a8f98; --warn: #e69a28; --err: #e04848;
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fb-bg: #17212b; --fb-text: #f5f5f5; --fb-hint: #8b98a5; --fb-link: #62a8ea;
+    --fb-btn: #3d8fe0; --fb-btn-text: #fff; --fb-sec: #0e1621; --fb-section: #1c2733;
+  }
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--sec-bg);
+  color: var(--text);
+  font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overscroll-behavior: none;
+}
+#app {
+  max-width: 560px; margin: 0 auto;
+  padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
+}
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+button:disabled { opacity: .4; cursor: default; }
+h1, h2, h3 { margin: 0; }
+
+/* ── список ── */
+.hero { text-align: center; padding: 12px 8px 4px; }
+.hero-icon { font-size: 44px; line-height: 1; margin-bottom: 6px; }
+.hero h1 { font-size: 22px; font-weight: 700; }
+.hero p { color: var(--hint); margin: 6px 0 0; }
+.chips { display: flex; gap: 8px; justify-content: center; margin: 16px 0 6px; }
+.chip { padding: 7px 14px; border-radius: 999px; background: var(--section); border: 1px solid var(--border); font-weight: 500; }
+.chip.on { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.group h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--hint); font-weight: 600; margin: 18px 4px 8px; }
+.card {
+  width: 100%; text-align: left; display: flex; align-items: center; gap: 10px;
+  background: var(--section); border-radius: var(--radius); padding: 12px 14px; margin-bottom: 8px;
+  border: 1px solid var(--border); transition: transform .08s;
+}
+.card:active { transform: scale(.985); }
+.card-main { flex: 1; min-width: 0; }
+.card-title { font-weight: 650; font-size: 16px; }
+.card-sub { color: var(--hint); font-size: 13px; margin-top: 1px; }
+.card-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--sec-bg); color: var(--hint); }
+.tag.mono { font-variant-numeric: tabular-nums; }
+.tag.side-white { background: #f7f2e6; color: #6b5a2e; }
+.tag.side-black { background: #2b2f36; color: #e9ecef; }
+.card-right { display: flex; align-items: center; gap: 8px; }
+.chev { color: var(--hint); font-size: 22px; }
+.badge { font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; }
+.badge.done { background: color-mix(in srgb, var(--info) 15%, transparent); color: var(--info); }
+.badge.score { background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
+.foot { text-align: center; color: var(--hint); font-size: 12px; margin-top: 20px; }
+
+/* ── экран дебюта ── */
+.topbar { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; min-height: 40px; }
+.back-btn { font-size: 30px; line-height: 1; width: 36px; height: 40px; color: var(--accent); }
+.back-btn[hidden] { display: none; }
+.topbar-title .t1 { font-weight: 700; font-size: 17px; }
+.topbar-title .t2 { color: var(--hint); font-size: 13px; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; background: var(--section); border: 1px solid var(--border); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+.seg button { padding: 7px; border-radius: 8px; font-weight: 600; color: var(--hint); }
+.seg button.on { background: var(--accent); color: var(--accent-text); }
+
+.board-wrap { scroll-margin-top: 8px; }
+.board { position: relative; width: 100%; aspect-ratio: 1; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.18); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.board-grid { display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr); width: 100%; height: 100%; }
+.sq { position: relative; display: flex; align-items: center; justify-content: center; container-type: size; }
+.sq.light { background: var(--sq-light); }
+.sq.dark { background: var(--sq-dark); }
+.sq.last.light { background: #f6eb72; }
+.sq.last.dark { background: #dcc34b; }
+.sq.sel { box-shadow: inset 0 0 0 4px rgba(20, 85, 30, .55); }
+.sq.hint { box-shadow: inset 0 0 0 4px var(--info); animation: pulse 1s ease-in-out infinite; }
+.sq.check { background: radial-gradient(circle, #ff3b30 0%, rgba(255,59,48,.6) 40%, transparent 75%) !important; }
+.sq.flash-ok { box-shadow: inset 0 0 0 4px var(--ok); }
+.sq.flash-info { box-shadow: inset 0 0 0 4px var(--info); }
+.sq.flash-bad { box-shadow: inset 0 0 0 4px var(--err); }
+@keyframes pulse { 50% { box-shadow: inset 0 0 0 2px var(--info); } }
+.pc {
+  font-size: 82cqmin; line-height: 1; pointer-events: none;
+  font-family: "Segoe UI Symbol", "Apple Symbols", "DejaVu Sans", "Noto Sans Symbols 2", serif;
+  transform: translateY(-2%);
+}
+.pc.w { color: #fff; text-shadow: 0 0 1px #000, 0 0 1px #000, 0 0 1px #000, 0 1px 2px rgba(0,0,0,.45); -webkit-text-stroke: .6px #222; }
+.pc.b { color: #1d1d1f; text-shadow: 0 0 1px rgba(255,255,255,.6), 0 1px 2px rgba(0,0,0,.35); }
+.dot { position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(20, 85, 30, .45); pointer-events: none; }
+.cap { position: absolute; inset: 4%; border-radius: 50%; border: 5px solid rgba(20, 85, 30, .45); pointer-events: none; }
+.coord { position: absolute; font-size: 10px; font-weight: 700; pointer-events: none; opacity: .8; }
+.coord.rank { top: 2px; left: 3px; }
+.coord.file { bottom: 1px; right: 3px; }
+.sq.light .coord { color: var(--sq-dark); }
+.sq.dark .coord { color: var(--sq-light); }
+.arrows { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+
+.controls { display: grid; grid-template-columns: 1fr 1fr 1.6fr 1fr 1fr; gap: 6px; margin: 10px 0 6px; }
+.controls button { background: var(--section); border: 1px solid var(--border); border-radius: 10px; padding: 10px 0; font-size: 16px; }
+.controls button.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.controls button:active { transform: scale(.96); }
+
+.moves { display: flex; gap: 4px; overflow-x: auto; padding: 6px 0 10px; scrollbar-width: none; }
+.moves::-webkit-scrollbar { display: none; }
+.mv { flex: none; padding: 4px 8px; border-radius: 8px; font-size: 14px; color: var(--hint); background: transparent; white-space: nowrap; }
+.mv b { font-weight: 500; margin-right: 3px; opacity: .7; }
+.mv.past { color: var(--text); }
+.mv.has-alt::after { content: "•"; color: var(--warn); margin-left: 2px; }
+.mv.cur { background: var(--accent); color: var(--accent-text); }
+
+.panel { display: flex; flex-direction: column; gap: 10px; }
+.card-block { background: var(--section); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.card-block h3 { font-size: 15px; margin: 4px 0 8px; }
+.eyebrow { font-size: 12px; color: var(--hint); text-transform: uppercase; letter-spacing: .03em; font-weight: 600; }
+.move-title { font-size: 20px; font-weight: 700; margin: 2px 0 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.lead { margin: 4px 0 0; font-size: 15.5px; }
+.ideas { margin: 0 0 12px; padding-left: 20px; }
+.ideas li { margin: 4px 0; }
+.muted { color: var(--hint); }
+.card-block p { margin: 6px 0 0; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
+
+.alts { display: flex; flex-direction: column; gap: 8px; }
+.alt { text-align: left; background: var(--sec-bg); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; border: 1px solid transparent; }
+.alt:active { border-color: var(--accent); }
+.alt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.alt-san { font-weight: 700; font-size: 16px; }
+.alt-text { font-size: 14px; }
+.alt-cta { font-size: 13px; color: var(--accent); font-weight: 500; }
+.verdict { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.v-best { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.v-good { background: color-mix(in srgb, var(--info) 16%, transparent); color: var(--info); }
+.v-ok { background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted); }
+.v-dubious { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+.v-bad { background: color-mix(in srgb, var(--err) 16%, transparent); color: var(--err); }
+
+.line { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-bottom: 10px; font-weight: 500; }
+.ln { color: var(--hint); }
+.ln.played { color: var(--text); }
+.ln.cur { background: var(--accent); color: var(--accent-text); border-radius: 6px; padding: 0 5px; }
+.preview { border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+
+.btn { background: var(--section); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; font-weight: 600; }
+.btn.primary { background: var(--accent); color: var(--accent-text); border-color: transparent; }
+.btn.wide { width: 100%; margin-top: 10px; }
+.btn:active:not(:disabled) { transform: scale(.98); }
+.row { display: flex; gap: 8px; margin-top: 10px; }
+.grow { flex: 1; }
+.card-block .btn:not(.primary) { background: var(--sec-bg); }
+
+.progress { height: 6px; background: var(--section); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+.progress div { height: 100%; background: var(--ok); transition: width .3s; }
+.prompt { text-align: center; font-weight: 600; padding: 6px 0 0; }
+.msg-ok { border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+.msg-warn { border-color: color-mix(in srgb, var(--warn) 55%, transparent); }
+.msg-err { border-color: color-mix(in srgb, var(--err) 55%, transparent); }
+.msg-done { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.done-block { text-align: center; }
+.done-block .move-title { justify-content: center; }
+
+@media (min-width: 720px) {
+  #app { padding-top: 20px; }
+}
+
+/* Учебный маршрут */
+.course-title { font-size: 19px; line-height: 1.25; }
+.course-entry { margin-top: 20px; border-color: var(--accent); }
+.course-board { width: 100%; }
+#course-panel > .btn { margin-top: 0; text-align: left; }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+
+</style>
+</head>
+<body>
+  <div id="app"></div>
+  <script>
+/*
+ * chess-core.js — компактный движок правил шахмат без зависимостей.
+ * Генерация легальных ходов, SAN-нотация, шах/мат, рокировка, взятие на проходе, превращение.
+ * Проверен perft-тестами (tools/validate.js). Работает и в браузере (window.ChessGame), и в Node.
+ *
+ * Индексация: 0 = a8, 7 = h8, 56 = a1, 63 = h1 (строки сверху вниз, как в board()).
+ */
+(function (root) {
+  'use strict';
+  const FILES = 'abcdefgh';
+  const KNIGHT = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+  const KING = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+  const ROOK_D = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  const BISHOP_D = [[-1, -1], [-1, 1], [1, -1], [1, 1]];
+
+  const sqName = (i) => FILES[i & 7] + (8 - (i >> 3));
+  const sqIndex = (n) => (8 - parseInt(n[1], 10)) * 8 + FILES.indexOf(n[0]);
+  const onBoard = (r, f) => r >= 0 && r < 8 && f >= 0 && f < 8;
+  const strip = (s) => String(s).replace(/[+#!?]/g, '').replace(/0/g, 'O');
+
+  class ChessGame {
+    constructor() { this.reset(); }
+
+    reset() {
+      this.sq = new Array(64).fill(null);
+      const back = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+      for (let f = 0; f < 8; f++) {
+        this.sq[f] = { t: back[f], c: 'b' };
+        this.sq[8 + f] = { t: 'p', c: 'b' };
+        this.sq[48 + f] = { t: 'p', c: 'w' };
+        this.sq[56 + f] = { t: back[f], c: 'w' };
+      }
+      this.side = 'w';
+      this.castle = { wK: true, wQ: true, bK: true, bQ: true };
+      this.ep = -1;
+      this.stack = [];
+    }
+
+    /** Загрузка позиции из FEN (нужно для тестов и будущих задач-позиций). */
+    load(fen) {
+      let [pos, side, cas, ep] = fen.trim().split(/\s+/);
+      this.sq = new Array(64).fill(null);
+      let i = 0;
+      for (const ch of pos) {
+        if (ch === '/') continue;
+        if (/\d/.test(ch)) { i += +ch; continue; }
+        this.sq[i++] = { t: ch.toLowerCase(), c: ch === ch.toUpperCase() ? 'w' : 'b' };
+      }
+      this.side = side || 'w';
+      cas = cas || '-';
+      this.castle = { wK: cas.includes('K'), wQ: cas.includes('Q'), bK: cas.includes('k'), bQ: cas.includes('q') };
+      this.ep = ep && ep !== '-' ? sqIndex(ep) : -1;
+      this.stack = [];
+      return this;
+    }
+
+    turn() { return this.side; }
+
+    board() {
+      const rows = [];
+      for (let r = 0; r < 8; r++) {
+        const row = [];
+        for (let f = 0; f < 8; f++) {
+          const p = this.sq[r * 8 + f];
+          row.push(p ? { type: p.t, color: p.c } : null);
+        }
+        rows.push(row);
+      }
+      return rows;
+    }
+
+    get(name) { const p = this.sq[sqIndex(name)]; return p ? { type: p.t, color: p.c } : null; }
+
+    attacked(i, by) {
+      const r = i >> 3, f = i & 7;
+      // пешки
+      const pr = by === 'w' ? r + 1 : r - 1;
+      for (const df of [-1, 1]) {
+        if (onBoard(pr, f + df)) {
+          const p = this.sq[pr * 8 + f + df];
+          if (p && p.c === by && p.t === 'p') return true;
+        }
+      }
+      for (const [dr, df] of KNIGHT) {
+        if (!onBoard(r + dr, f + df)) continue;
+        const p = this.sq[(r + dr) * 8 + f + df];
+        if (p && p.c === by && p.t === 'n') return true;
+      }
+      for (const [dr, df] of KING) {
+        if (!onBoard(r + dr, f + df)) continue;
+        const p = this.sq[(r + dr) * 8 + f + df];
+        if (p && p.c === by && p.t === 'k') return true;
+      }
+      const ray = (dirs, types) => {
+        for (const [dr, df] of dirs) {
+          let rr = r + dr, ff = f + df;
+          while (onBoard(rr, ff)) {
+            const p = this.sq[rr * 8 + ff];
+            if (p) { if (p.c === by && types.includes(p.t)) return true; break; }
+            rr += dr; ff += df;
+          }
+        }
+        return false;
+      };
+      return ray(ROOK_D, 'rq') || ray(BISHOP_D, 'bq');
+    }
+
+    kingIndex(c) { return this.sq.findIndex((p) => p && p.t === 'k' && p.c === c); }
+    inCheck() { return this.attacked(this.kingIndex(this.side), this.side === 'w' ? 'b' : 'w'); }
+
+    pseudo() {
+      const out = [];
+      const us = this.side, them = us === 'w' ? 'b' : 'w';
+      const add = (from, to, flags, promo) => out.push({ from, to, flags: flags || '', promotion: promo || null });
+      for (let i = 0; i < 64; i++) {
+        const p = this.sq[i];
+        if (!p || p.c !== us) continue;
+        const r = i >> 3, f = i & 7;
+        if (p.t === 'p') {
+          const dir = us === 'w' ? -1 : 1, start = us === 'w' ? 6 : 1, last = us === 'w' ? 0 : 7;
+          const r1 = r + dir;
+          const push = (to, flags) => {
+            if ((to >> 3) === last) for (const pr of ['q', 'r', 'b', 'n']) add(i, to, flags + 'p', pr);
+            else add(i, to, flags);
+          };
+          if (onBoard(r1, f) && !this.sq[r1 * 8 + f]) {
+            push(r1 * 8 + f, '');
+            const r2 = r + 2 * dir;
+            if (r === start && !this.sq[r2 * 8 + f]) add(i, r2 * 8 + f, 'b');
+          }
+          for (const df of [-1, 1]) {
+            if (!onBoard(r1, f + df)) continue;
+            const to = r1 * 8 + f + df, t = this.sq[to];
+            if (t && t.c === them) push(to, 'c');
+            else if (to === this.ep) add(i, to, 'e');
+          }
+        } else if (p.t === 'n' || p.t === 'k') {
+          for (const [dr, df] of (p.t === 'n' ? KNIGHT : KING)) {
+            if (!onBoard(r + dr, f + df)) continue;
+            const to = (r + dr) * 8 + f + df, t = this.sq[to];
+            if (!t) add(i, to); else if (t.c === them) add(i, to, 'c');
+          }
+          if (p.t === 'k') {
+            const home = us === 'w' ? 60 : 4;
+            if (i === home && !this.attacked(home, them)) {
+              const K = this.castle[us + 'K'], Q = this.castle[us + 'Q'];
+              const rk = this.sq[home + 3], rq = this.sq[home - 4];
+              if (K && rk && rk.t === 'r' && rk.c === us && !this.sq[home + 1] && !this.sq[home + 2] &&
+                  !this.attacked(home + 1, them) && !this.attacked(home + 2, them)) add(i, home + 2, 'k');
+              if (Q && rq && rq.t === 'r' && rq.c === us && !this.sq[home - 1] && !this.sq[home - 2] && !this.sq[home - 3] &&
+                  !this.attacked(home - 1, them) && !this.attacked(home - 2, them)) add(i, home - 2, 'q');
+            }
+          }
+        } else {
+          const dirs = p.t === 'r' ? ROOK_D : p.t === 'b' ? BISHOP_D : ROOK_D.concat(BISHOP_D);
+          for (const [dr, df] of dirs) {
+            let rr = r + dr, ff = f + df;
+            while (onBoard(rr, ff)) {
+              const to = rr * 8 + ff, t = this.sq[to];
+              if (!t) add(i, to);
+              else { if (t.c === them) add(i, to, 'c'); break; }
+              rr += dr; ff += df;
+            }
+          }
+        }
+      }
+      return out;
+    }
+
+    make(m) {
+      const us = this.side, them = us === 'w' ? 'b' : 'w';
+      const p = this.sq[m.from];
+      const undo = { m, piece: p, captured: this.sq[m.to], castle: { ...this.castle }, ep: this.ep, epCaptured: null };
+      this.sq[m.to] = m.promotion ? { t: m.promotion, c: us } : p;
+      this.sq[m.from] = null;
+      if (m.flags.includes('e')) {
+        const capIdx = m.to + (us === 'w' ? 8 : -8);
+        undo.epCaptured = { idx: capIdx, p: this.sq[capIdx] };
+        this.sq[capIdx] = null;
+      }
+      if (m.flags.includes('k')) { this.sq[m.to - 1] = this.sq[m.to + 1]; this.sq[m.to + 1] = null; }
+      if (m.flags.includes('q')) { this.sq[m.to + 1] = this.sq[m.to - 2]; this.sq[m.to - 2] = null; }
+      if (p.t === 'k') { this.castle[us + 'K'] = false; this.castle[us + 'Q'] = false; }
+      const corner = { 63: 'wK', 56: 'wQ', 7: 'bK', 0: 'bQ' };
+      if (corner[m.from]) this.castle[corner[m.from]] = false;
+      if (corner[m.to]) this.castle[corner[m.to]] = false;
+      this.ep = m.flags.includes('b') ? (m.from + m.to) / 2 : -1;
+      this.side = them;
+      this.stack.push(undo);
+    }
+
+    unmake() {
+      const u = this.stack.pop();
+      if (!u) return null;
+      const m = u.m;
+      this.side = this.side === 'w' ? 'b' : 'w';
+      this.sq[m.from] = u.piece;
+      this.sq[m.to] = u.captured;
+      if (u.epCaptured) this.sq[u.epCaptured.idx] = u.epCaptured.p;
+      if (m.flags.includes('k')) { this.sq[m.to + 1] = this.sq[m.to - 1]; this.sq[m.to - 1] = null; }
+      if (m.flags.includes('q')) { this.sq[m.to - 2] = this.sq[m.to + 1]; this.sq[m.to + 1] = null; }
+      this.castle = u.castle;
+      this.ep = u.ep;
+      return u;
+    }
+
+    legal() {
+      const us = this.side, them = us === 'w' ? 'b' : 'w';
+      return this.pseudo().filter((m) => {
+        this.make(m);
+        const ok = !this.attacked(this.kingIndex(us), them);
+        this.unmake();
+        return ok;
+      });
+    }
+
+    san(m, legalList) {
+      const p = this.sq[m.from];
+      let s;
+      if (m.flags.includes('k')) s = 'O-O';
+      else if (m.flags.includes('q')) s = 'O-O-O';
+      else {
+        const cap = m.flags.includes('c') || m.flags.includes('e');
+        if (p.t === 'p') {
+          s = (cap ? FILES[m.from & 7] + 'x' : '') + sqName(m.to) + (m.promotion ? '=' + m.promotion.toUpperCase() : '');
+        } else {
+          const rivals = legalList.filter((o) => o.to === m.to && o.from !== m.from && this.sq[o.from].t === p.t);
+          let dis = '';
+          if (rivals.length) {
+            const sameFile = rivals.some((o) => (o.from & 7) === (m.from & 7));
+            const sameRank = rivals.some((o) => (o.from >> 3) === (m.from >> 3));
+            if (!sameFile) dis = FILES[m.from & 7];
+            else if (!sameRank) dis = String(8 - (m.from >> 3));
+            else dis = sqName(m.from);
+          }
+          s = p.t.toUpperCase() + dis + (cap ? 'x' : '') + sqName(m.to);
+        }
+      }
+      this.make(m);
+      if (this.inCheck()) s += this.legal().length ? '+' : '#';
+      this.unmake();
+      return s;
+    }
+
+    verbose(m, list) {
+      const p = this.sq[m.from];
+      const cap = m.flags.includes('e') ? 'p' : (this.sq[m.to] ? this.sq[m.to].t : null);
+      return { from: sqName(m.from), to: sqName(m.to), piece: p.t, color: p.c, captured: cap, promotion: m.promotion, flags: m.flags, san: this.san(m, list), _m: m };
+    }
+
+    /** moves({square, verbose}) — список легальных ходов */
+    moves(opts = {}) {
+      const list = this.legal();
+      const filtered = opts.square ? list.filter((m) => m.from === sqIndex(opts.square)) : list;
+      const v = filtered.map((m) => this.verbose(m, list));
+      return opts.verbose ? v : v.map((x) => x.san);
+    }
+
+    /** move('Nf3') или move({from:'g1', to:'f3', promotion:'q'}). Возвращает ход или null. */
+    move(arg) {
+      const list = this.legal();
+      let found = null;
+      if (typeof arg === 'string') {
+        const want = strip(arg);
+        for (const m of list) if (strip(this.san(m, list)) === want) { found = m; break; }
+      } else if (arg && arg.from) {
+        const from = sqIndex(arg.from), to = sqIndex(arg.to);
+        const cands = list.filter((m) => m.from === from && m.to === to);
+        found = cands.find((m) => !m.promotion || m.promotion === (arg.promotion || 'q')) || null;
+      }
+      if (!found) return null;
+      const v = this.verbose(found, list);
+      this.make(found);
+      delete v._m;
+      this.stack[this.stack.length - 1].verbose = v;
+      return v;
+    }
+
+    undo() { const u = this.unmake(); return u ? u.verbose || null : null; }
+
+    history(opts = {}) {
+      const h = this.stack.map((u) => u.verbose).filter(Boolean);
+      return opts.verbose ? h : h.map((v) => v.san);
+    }
+
+    isCheckmate() { return this.inCheck() && this.legal().length === 0; }
+
+    perft(depth) {
+      if (depth === 0) return 1;
+      let n = 0;
+      for (const m of this.legal()) { this.make(m); n += this.perft(depth - 1); this.unmake(); }
+      return n;
+    }
+  }
+
+  ChessGame.sqName = sqName;
+  ChessGame.sqIndex = sqIndex;
+  ChessGame.strip = strip;
+  if (typeof module !== 'undefined' && module.exports) module.exports = ChessGame;
+  root.ChessGame = ChessGame;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+  <script>
+/*
+ * База дебютов. Единый источник контента для Telegram Mini App и будущего iOS-приложения
+ * (tools/export-json.js выгружает её в data/openings.json для Swift Codable).
+ *
+ * Формат:
+ *   M(san, comment, [alternatives])  — ход главной линии
+ *   A(san, verdict, comment, line?)   — альтернатива в той же позиции
+ *      verdict: best | good | ok | dubious | bad
+ *      line: необязательное продолжение после альтернативы (показывает, почему ход хорош/плох)
+ */
+(function (root) {
+  const M = (san, comment, alternatives) => ({ san, comment, alternatives: alternatives || [] });
+  const A = (san, verdict, comment, line) => ({ san, verdict, comment, line: line || [] });
+
+  const OPENINGS = [
+    // ───────────────────────────── ИТАЛЬЯНСКАЯ ─────────────────────────────
+    {
+      id: 'italian',
+      name: 'Итальянская партия',
+      variation: 'Джуоко пиано',
+      eco: 'C53–C54',
+      category: 'Открытые начала · 1.e4 e5',
+      side: 'white',
+      level: 'Начинающий',
+      summary: 'Одно из старейших начал. Белые быстро развивают фигуры, нацеливают слона на f7 — самую слабую точку в лагере чёрных — и готовят захват центра ходами c3 и d4.',
+      ideas: [
+        'Слон c4 давит на f7, которую защищает только король',
+        'Ход c3 готовит d4 — построение идеального центра e4+d4',
+        'Быстрая рокировка и активные фигуры важнее материала',
+        'Если центр вскрывается — у кого лучше развитие, тот и прав'
+      ],
+      moves: [
+        M('e4', 'Самый популярный первый ход. Пешка занимает центр, а ещё открывает дорогу ферзю и слону f1.', [
+          A('d4', 'good', 'Ферзевые начала — тоже отличный выбор, но игра обычно более закрытая и манёвренная.'),
+          A('Nf3', 'good', 'Гибкий ход (начало Рети): белые пока не раскрывают, какую пешечную структуру выберут.'),
+          A('c4', 'good', 'Английское начало — борьба за центр с фланга.'),
+          A('f3', 'bad', 'Ничего не даёт развитию, отнимает лучшее поле у коня g1 и ослабляет диагональ e1–h4 к своему королю.')
+        ]),
+        M('e5', 'Чёрные симметрично занимают центр и не позволяют белым безнаказанно сыграть d4.', [
+          A('c5', 'good', 'Сицилианская защита — асимметричная борьба за поле d4.'),
+          A('e6', 'good', 'Французская защита — чёрные готовят ...d5.'),
+          A('c6', 'good', 'Защита Каро-Канн — надёжная подготовка ...d5.')
+        ]),
+        M('Nf3', 'Развитие с темпом: конь атакует пешку e5. Заодно контролирует d4 и защищает будущую короткую рокировку.', [
+          A('Bc4', 'good', 'Дебют слона — нормально, но меньше давления на центр.'),
+          A('f4', 'ok', 'Королевский гамбит — острая жертва пешки ради атаки. Играбелен, но требует точного знания теории.'),
+          A('Qh5', 'dubious', 'Ранний выход ферзя. Угроза мату на f7 легко отражается, а ферзь становится мишенью: чёрные развиваются с темпом.', ['Nc6', 'Bc4', 'g6', 'Qf3', 'Nf6'])
+        ]),
+        M('Nc6', 'Лучшая защита пешки e5: чёрные защищают её развивающим ходом и тоже контролируют d4.', [
+          A('Nf6', 'good', 'Русская партия (защита Петрова): контратака на e4. Очень солидно.'),
+          A('d6', 'ok', 'Защита Филидора — надёжно, но пассивно: пешка запирает слона f8.'),
+          A('f6', 'bad', 'Защищает пешку ценой ослабления короля. После 3.Nxe5! fxe5? 4.Qh5+ король чёрных попадает под разгромную атаку.', ['Nxe5', 'fxe5', 'Qh5+', 'Ke7', 'Qxe5+', 'Kf7', 'Bc4+'])
+        ]),
+        M('Bc4', 'Итальянский слон нацелен на f7. Ход развивает фигуру и готовит рокировку.', [
+          A('Bb5', 'good', 'Испанская партия — давление на коня c6, защитника e5. Самое глубокое начало в шахматах.'),
+          A('d4', 'good', 'Шотландская партия — немедленно вскрывает центр.'),
+          A('Nc3', 'ok', 'Партия трёх коней — надёжно, но белые мало претендуют на перевес.')
+        ]),
+        M('Bc5', 'Чёрные зеркально ставят слона на активную диагональ: давление на f2 и на поле d4.', [
+          A('Nf6', 'good', 'Защита двух коней — активная контратака на e4. После 4.Ng5 начинается острая тактическая игра.'),
+          A('Be7', 'ok', 'Венгерская защита — солидно, но пассивно, слон стоит скромно.')
+        ]),
+        M('c3', 'Главная идея Джуоко пиано: белые готовят d4, чтобы построить центр e4+d4 с темпом на слона c5.', [
+          A('d3', 'good', 'Джуоко пианиссимо — самый популярный на высоком уровне план: спокойное развитие и долгое маневрирование.'),
+          A('b4', 'good', 'Гамбит Эванса — жертва пешки ради темпов и центра. Опасное оружие в быстрых партиях.'),
+          A('O-O', 'good', 'Нормальный развивающий ход, но борьба за центр откладывается.'),
+          A('Ng5', 'bad', 'Грубая ошибка! После 1...e5 диагональ d8–g5 открыта, и конь просто висит: 4...Qxg5 выигрывает фигуру.', ['Qxg5'])
+        ]),
+        M('Nf6', 'Контратака на e4. Чёрные развиваются и мешают белым спокойно сыграть d4.', [
+          A('d6', 'ok', 'Надёжно, но пассивнее: белые получают сильный центр без помех.'),
+          A('Qe7', 'ok', 'Ферзь укрепляет e5 — старинный солидный план.')
+        ]),
+        M('d4', 'Белые реализуют главный план — удар в центр. Пешки e4 и d4 рядом — мечта белых.', [
+          A('d3', 'good', 'Спокойный план: сначала O-O, Re1, Nbd2, а d4 — потом. Сейчас это самый модный подход.')
+        ]),
+        M('exd4', 'Чёрные разменивают, чтобы не дать белым закрепить идеальный центр.'),
+        M('cxd4', 'Белые восстанавливают центр, и слон c5 оказался под ударом пешки d4.', [
+          A('e5', 'good', 'Острое продолжение: после 6...d5! чёрные получают хорошую контригру.'),
+          A('O-O', 'ok', 'Жертвенный вариант: 6...Nxe4 — игра очень острая, требует знания теории.')
+        ]),
+        M('Bb4+', 'Шах с темпом: слон уходит из-под удара и заставляет белых определиться.', [
+          A('Bb6', 'dubious', 'После 7.e5! конь f6 атакован, и белые захватывают много пространства.', ['e5'])
+        ]),
+        M('Bd2', 'Простейшая защита: белые предлагают размен слонов и сохраняют пешечный центр.', [
+          A('Nc3', 'good', 'Атака Мёллера: после 7...Nxe4 8.O-O! белые жертвуют пешку за инициативу. Очень острая теория.'),
+          A('Kf1', 'dubious', 'Центр сохранён, но белые теряют право рокировки — король долго будет мешать ладьям.')
+        ]),
+        M('Bxd2+', 'Размен снимает напряжение; иначе слон на b4 может остаться не у дел.', [
+          A('Nxe4', 'ok', 'Чёрные отыгрывают пешку, но позволяют белым развиваться с темпом. Требует точного расчёта.')
+        ]),
+        M('Nbxd2', 'Конь развивается и защищает пешку e4 — поэтому брать нужно конём, а не ферзём.', [
+          A('Qxd2', 'dubious', 'Ферзь не защищает e4: 8...Nxe4, и чёрные выигрывают пешку.', ['Nxe4'])
+        ]),
+        M('d5', 'Классический удар по центру: чёрные не дают белым сыграть e5 и вскрывают игру, пока их король в безопасности.', [
+          A('Nxe4', 'good', 'Тоже главный ход: 8...Nxe4 9.Nxe4 d5 — размены упрощают позицию.'),
+          A('O-O', 'ok', 'Позволяет белым сыграть 9.e5 и захватить пространство.')
+        ]),
+        M('exd5', 'Размен в центре. У белых остаётся изолированная пешка d4 — слабость, но и источник активности фигур.'),
+        M('Nxd5', 'Конь занимает центр. Позиция примерно равна: у белых больше пространства, у чёрных — удобная мишень d4.'),
+        M('Qb3', 'Ферзь атакует коня d5 и одновременно смотрит на f7. Чёрным нужно точно защищаться.', [
+          A('O-O', 'good', 'Спокойно: сначала безопасность короля, давление никуда не денется.')
+        ]),
+        M('Nce7', 'Конь защищает d5 и освобождает пешку c для ...c6 — центр укрепляется.', [
+          A('Na5', 'good', 'Тоже основной ход: атака на ферзя и слона, 10.Qa4+ c6.')
+        ]),
+        M('O-O', 'Белые завершают развитие. План: Rfe1, Ne5, давление по линии e. У чёрных — блокада поля d5 и игра против d4.'),
+        M('c6', 'Конь d5 надёжно укреплён, следующим ходом чёрные рокируют. Дебют пройден — позиция равная, начинается миттельшпиль.')
+      ]
+    },
+
+    // ───────────────────────────── ИСПАНСКАЯ ─────────────────────────────
+    {
+      id: 'ruy-lopez',
+      name: 'Испанская партия',
+      variation: 'Закрытый вариант, система Чигорина',
+      eco: 'C84–C99',
+      category: 'Открытые начала · 1.e4 e5',
+      side: 'white',
+      level: 'Средний',
+      summary: 'Король открытых начал. Белые давят на коня c6 — защитника пешки e5 — и ведут долгую стратегическую борьбу за центр.',
+      ideas: [
+        'Давление на e5 через связь «слон b5 — конь c6»',
+        'Слон отступает на b3 и смотрит на f7',
+        'Ход h3 перед d4 — не пускать слона c8 на g4',
+        'Медленный манёвр Nb1–d2–f1–g3 и игра на королевском фланге'
+      ],
+      moves: [
+        M('e4', 'Пешка занимает центр и открывает слона f1 и ферзя.'),
+        M('e5', 'Симметричный ответ — прямая борьба за центр.'),
+        M('Nf3', 'Атака на e5 с развитием.'),
+        M('Nc6', 'Защищает e5 развивающим ходом.'),
+        M('Bb5', 'Испанский слон атакует защитника e5. Прямой угрозы пока нет, но давление на центр будет долгим и неприятным.', [
+          A('Bc4', 'good', 'Итальянская партия — давление на f7.'),
+          A('d4', 'good', 'Шотландская партия — немедленное вскрытие центра.')
+        ]),
+        M('a6', 'Защита Морфи: чёрные сразу спрашивают слона. Взять на e5 после 4.Bxc6 dxc6 5.Nxe5 белые не могут — 5...Qd4! отыгрывает пешку.', [
+          A('Nf6', 'good', 'Берлинская защита — «берлинская стена», сверхнадёжно. С ней Крамник отобрал титул у Каспарова.'),
+          A('Bc5', 'ok', 'Защита Корделя — активно, но рискованно.'),
+          A('d6', 'ok', 'Защита Стейница — солидно, но пассивно.'),
+          A('Nd4', 'ok', 'Защита Берда — сомнительна, но коварна для неподготовленного соперника.')
+        ]),
+        M('Ba4', 'Белые сохраняют слона: позже он встанет на b3 и будет давить на f7.', [
+          A('Bxc6', 'good', 'Разменный вариант — любимец Фишера. Пешки чёрных сдвоены, белые играют на эндшпиль.', ['dxc6', 'O-O']),
+          A('Bc4', 'dubious', 'Потеря темпа: слон всё равно пришёл на c4, а чёрные бесплатно получили полезный ход ...a6.')
+        ]),
+        M('Nf6', 'Развитие с атакой на e4.', [
+          A('d6', 'ok', 'Улучшенная защита Стейница — надёжно, но тесно.'),
+          A('b5', 'ok', 'Сразу прогоняет слона, но преждевременно ослабляет ферзевый фланг.')
+        ]),
+        M('O-O', 'Белые не защищают e4 напрямую: если 5...Nxe4, то 6.d4 или 6.Re1 — пешка отыгрывается с инициативой.', [
+          A('d3', 'good', 'Тихий вариант — популярен на высшем уровне.'),
+          A('Nc3', 'ok', 'Солидно, но менее амбициозно.'),
+          A('Qe2', 'ok', 'Вариант Уормолда — ферзь защищает e4.')
+        ]),
+        M('Be7', 'Закрытая испанская: чёрные спокойно развиваются и готовят рокировку.', [
+          A('Nxe4', 'good', 'Открытая испанская: чёрные берут пешку, белые отыгрывают её и получают инициативу.', ['d4', 'b5', 'Bb3', 'd5', 'dxe5', 'Be6'])
+        ]),
+        M('Re1', 'Ладья защищает e4 и встаёт на будущую открытую линию. Теперь у белых реальная угроза: Bxc6 и Nxe5.'),
+        M('b5', 'Вынужденно: угрозу Bxc6+Nxe5 нужно снять — слон прогоняется с a4.', [
+          A('d6', 'good', 'Тоже защищает e5 — надёжно, но пассивнее.'),
+          A('O-O', 'dubious', 'Теряет пешку: 7.Bxc6 dxc6 8.Nxe5. Пешка e4 защищена ладьёй, поэтому трюк ...Qd4 больше не работает.', ['Bxc6', 'dxc6', 'Nxe5'])
+        ]),
+        M('Bb3', 'Слон отступает на лучшую диагональ a2–g8 и снова смотрит на f7.'),
+        M('d6', 'Укрепляет e5 и открывает слона c8.', [
+          A('O-O', 'good', 'Готовит гамбит Маршалла: 8.c3 d5!? — острейшая жертва пешки за атаку.')
+        ]),
+        M('c3', 'Готовит d4 и создаёт для слона убежище на c2 (на случай ...Na5).', [
+          A('h3', 'good', 'Сразу профилактика против ...Bg4.'),
+          A('a4', 'good', 'Анти-Маршалл: давление на пешку b5.')
+        ]),
+        M('O-O', 'Чёрные завершают развитие короля.'),
+        M('h3', 'Ключевой профилактический ход: не пускает слона c8 на g4 (связка коня f3), чтобы потом спокойно сыграть d4.', [
+          A('d4', 'ok', 'Сразу 9.d4 Bg4! — связка, и давление на d4 неприятно для белых.', ['Bg4']),
+          A('d3', 'good', 'Спокойный вариант — тоже популярен.')
+        ]),
+        M('Na5', 'Вариант Чигорина: конь прогоняет слона на c2 и освобождает пешку c для ...c5 — контригра на ферзевом фланге.', [
+          A('Bb7', 'good', 'Вариант Зайцева — давление на e4.'),
+          A('Nb8', 'good', 'Вариант Брейера — конь перестраивается через d7.'),
+          A('h6', 'good', 'Вариант Смыслова.')
+        ]),
+        M('Bc2', 'Слон сохраняется и будет смотреть на королевский фланг чёрных.'),
+        M('c5', 'Чёрные захватывают пространство и давят на d4.'),
+        M('d4', 'Белые выполнили план — центр e4+d4. Классическая испанская структура: впереди долгая манёвренная борьба.')
+      ]
+    },
+
+    // ───────────────────────────── СИЦИЛИАНСКАЯ НАЙДОРФ ─────────────────────────────
+    {
+      id: 'sicilian-najdorf',
+      name: 'Сицилианская защита',
+      variation: 'Вариант Найдорфа, английская атака',
+      eco: 'B90',
+      category: 'Полуоткрытые начала · 1.e4',
+      side: 'black',
+      level: 'Продвинутый',
+      summary: 'Самый боевой ответ на 1.e4. Чёрные меняют фланговую пешку c на центральную d и получают асимметричную позицию с шансами на победу.',
+      ideas: [
+        'Размен ...cxd4 даёт чёрным лишнюю центральную пешку',
+        'Полуоткрытая линия c — главная магистраль для контратаки',
+        'Ключевое поле d5: если чёрные сыграют ...d5 — их проблемы решены',
+        'Разносторонние рокировки: кто быстрее атакует, тот и выигрывает'
+      ],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('c5', 'Сицилианская защита: чёрные борются за d4 фланговой пешкой и сразу создают асимметрию.', [
+          A('e5', 'good', 'Симметричный классический ответ.'),
+          A('e6', 'good', 'Французская защита.'),
+          A('c6', 'good', 'Каро-Канн.'),
+          A('Nf6', 'ok', 'Защита Алёхина — провоцирует белые пешки вперёд.'),
+          A('f6', 'bad', 'Ослабляет короля и отнимает поле у коня — без всякой пользы.')
+        ]),
+        M('Nf3', 'Белые готовят d4.', [
+          A('Nc3', 'good', 'Закрытая сицилианская.'),
+          A('c3', 'good', 'Вариант Алапина: белые хотят построить центр c3+d4.'),
+          A('d4', 'ok', 'После 2...cxd4 3.c3 — гамбит Морра, жертва пешки за развитие.')
+        ]),
+        M('d6', 'Защищает поле e5 и открывает слона c8. Теперь ...Nf6 можно играть без опасения e4–e5.', [
+          A('Nc6', 'good', 'Тоже главная линия (Свешников, классика).'),
+          A('e6', 'good', 'Схевенинген, Тайманов, Паульсен.')
+        ]),
+        M('d4', 'Открытая сицилианская: белые вскрывают центр, надеясь использовать перевес в развитии.', [
+          A('Bb5+', 'good', 'Вариант Москва — уход от больших теоретических дебрей.'),
+          A('c3', 'ok', 'Готовит d4 пешкой — спокойнее.')
+        ]),
+        M('cxd4', 'Главная идея сицилианской: фланговая пешка c меняется на центральную d. Теперь у чёрных две центральные пешки (d и e) против одной у белых.'),
+        M('Nxd4', 'Конь в центре. Белые развиты лучше, у чёрных — полуоткрытая линия c.', [
+          A('Qxd4', 'ok', 'Ферзь рано в центре: 4...Nc6 — и чёрные развиваются с темпом.', ['Nc6'])
+        ]),
+        M('Nf6', 'Атака на e4 с темпом: белые обязаны защищать пешку.'),
+        M('Nc3', 'Защита e4 развитием.', [
+          A('e5', 'bad', 'Пешка просто теряется: 5...dxe5, и конь d4 ещё и атакован.', ['dxe5'])
+        ]),
+        M('a6', 'Вариант Найдорфа — любимец Фишера и Каспарова. Скромный ход: не пускает фигуры белых на b5 и готовит ...e5 или ...b5. Чёрные сохраняют максимальную гибкость.', [
+          A('g6', 'good', 'Вариант дракона — слон на g7, острые атаки на разных флангах.'),
+          A('Nc6', 'good', 'Классическая система.'),
+          A('e6', 'good', 'Схевенингенская система.'),
+          A('e5', 'dubious', 'Без ...a6 следует 6.Bb5+! — неприятный шах, и белые получают поле d5.', ['Bb5+'])
+        ]),
+        M('Be3', 'Английская атака: белые готовят f3, Qd2, длинную рокировку и штурм g4–g5.', [
+          A('Bg5', 'good', 'Главная классика — острейшие варианты, включая «отравленную пешку».'),
+          A('Be2', 'good', 'Спокойный классический ход.'),
+          A('Bc4', 'good', 'Атака Фишера–Созина.')
+        ]),
+        M('e5', 'Чёрные прогоняют коня из центра и захватывают пространство. Пешка d6 становится отсталой, зато поле d4 — под контролем.', [
+          A('e6', 'good', 'Схевенингенская структура — тоже отлично.'),
+          A('Ng4', 'good', 'Атакует слона e3 — популярная современная идея.')
+        ]),
+        M('Nb3', 'Конь отступает, не мешая пешке f и контролируя d4 и c5.', [
+          A('Nf3', 'ok', 'Возможно, но конь мешает плану f3–g4.'),
+          A('Nde2', 'ok', 'Тоже встречается, но пассивнее.')
+        ]),
+        M('Be6', 'Слон контролирует d5 — ключевое поле позиции. Если чёрные сыграют ...d5, их отсталая пешка исчезнет.'),
+        M('f3', 'Укрепляет e4 и готовит g4–g5. Белые строят атакующую конструкцию.'),
+        M('Be7', 'Чёрные развиваются и готовят рокировку.', [
+          A('h5', 'good', 'Не пускает g4 — современный подход.'),
+          A('Nbd7', 'good', 'Тоже основной ход.')
+        ]),
+        M('Qd2', 'Ферзь соединяется со слоном e3 и готовит длинную рокировку.'),
+        M('O-O', 'Король в безопасности. Теперь начнётся гонка атак: белые на королевском фланге, чёрные — на ферзевом.'),
+        M('O-O-O', 'Разносторонние рокировки — главная особенность английской атаки.'),
+        M('Nbd7', 'Конь готовит ...b5, ...Nb6 и ...Rc8 — давление на c4 и короля белых. Дебют выполнен.')
+      ]
+    },
+
+    // ───────────────────────────── ФРАНЦУЗСКАЯ ─────────────────────────────
+    {
+      id: 'french-advance',
+      name: 'Французская защита',
+      variation: 'Вариант продвижения',
+      eco: 'C02',
+      category: 'Полуоткрытые начала · 1.e4',
+      side: 'black',
+      level: 'Средний',
+      summary: 'Чёрные строят прочную цепь e6–d5 и атакуют центр белых. В варианте продвижения главное правило — бить в основание пешечной цепи.',
+      ideas: [
+        'Пешечная цепь d4–e5: бей в основание (d4) ходом ...c5',
+        'Ферзь b6 и конь c6 давят на d4 и b2',
+        'Слон c8 — «плохой», его нужно активировать или разменять',
+        'Ход ...c4 закрывает ферзевый фланг и даёт коню поле b3'
+      ],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('e6', 'Французская защита: чёрные готовят ...d5 и атакуют e4, не жертвуя пешек. Минус — слон c8 заперт.', [
+          A('c5', 'good', 'Сицилианская защита.'),
+          A('e5', 'good', 'Классический симметричный ответ.'),
+          A('c6', 'good', 'Каро-Канн — без запертого слона.')
+        ]),
+        M('d4', 'Белые строят классический центр.'),
+        M('d5', 'Удар по e4: белые должны защищать, менять или продвигать пешку.'),
+        M('e5', 'Вариант продвижения: белые захватывают пространство и отнимают у коня поле f6.', [
+          A('Nc3', 'good', 'Главная линия — защита e4 развитием.'),
+          A('Nd2', 'good', 'Вариант Тарраша.'),
+          A('exd5', 'ok', 'Разменный вариант — симметрия и мало амбиций.')
+        ]),
+        M('c5', 'Главное правило против пешечной цепи: бей в основание! Пешка d4 держит всю цепь d4–e5.', [
+          A('b6', 'ok', 'Готовит размен «плохого» слона ходом ...Ba6, но медленно.'),
+          A('f6', 'ok', 'Атака на вершину цепи — возможно, но обычно это делают позже.')
+        ]),
+        M('c3', 'Белые поддерживают основание цепи.', [
+          A('Nf3', 'good', 'Можно сначала развить коня.'),
+          A('dxc5', 'dubious', 'Отдаёт центр: после ...Bxc5 у чёрных активная игра, пешка e5 повисает.', ['Bxc5'])
+        ]),
+        M('Nc6', 'Давление на d4 нарастает: конь, затем ферзь.'),
+        M('Nf3', 'Ещё одна защита d4.'),
+        M('Qb6', 'Ферзь атакует d4 и b2. Белым уже неудобно развивать слона f1: на Bd3 последует размен на d4 и выигрыш пешки.', [
+          A('Bd7', 'good', 'Гибкий ход — готовит ...Rc8 и ...Qb6.')
+        ]),
+        M('a3', 'Готовит b4 — захват пространства на ферзевом фланге.', [
+          A('Be2', 'good', 'Солидный главный ход.'),
+          A('Bd3', 'ok', 'Гамбит Милнер-Барри: после 6...cxd4 7.cxd4 Bd7 белые жертвуют пешку d4 ради атаки.')
+        ]),
+        M('c4', 'Чёрные запирают ферзевый фланг: если b4, то взятие на проходе cxb3. Поле b3 ослаблено — туда пойдёт конь.', [
+          A('Nh6', 'good', 'Конь через f5 давит на d4.'),
+          A('a5', 'good', 'Просто не пускает b4.')
+        ]),
+        M('Nbd2', 'Конь перестраивается (f1–e3 или g3), белые готовят игру на королевском фланге.'),
+        M('Na5', 'Конь направляется на b3 — сильнейший форпост в лагере белых.'),
+        M('Rb1', 'Защищает b2 и готовит b4 — после взятия на проходе ладья окажется на открытой линии.'),
+        M('Bd7', 'Чёрные доразвивают слона и готовят ...Ne7–c6 или длинную рокировку. Структура закрыта — долгая стратегическая борьба.')
+      ]
+    },
+
+    // ───────────────────────────── КАРО-КАНН ─────────────────────────────
+    {
+      id: 'caro-kann',
+      name: 'Защита Каро-Канн',
+      variation: 'Классический вариант',
+      eco: 'B18–B19',
+      category: 'Полуоткрытые начала · 1.e4',
+      side: 'black',
+      level: 'Начинающий',
+      summary: 'Сверхнадёжная защита. Чёрные готовят ...d5, но, в отличие от французской, сначала выводят слона c8 на f5 и только потом играют ...e6.',
+      ideas: [
+        'Пешка c6 поддерживает ...d5',
+        'Слон c8 выходит наружу до ...e6',
+        'Прочная структура c6–e6 без слабостей',
+        'Длинная рокировка и спокойное уравнение'
+      ],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('c6', 'Защита Каро-Канн: готовим ...d5 так, чтобы слон c8 остался свободным.', [
+          A('e6', 'good', 'Французская — похоже, но слон c8 заперт.'),
+          A('c5', 'good', 'Сицилианская — более острая игра.')
+        ]),
+        M('d4', 'Классический центр.'),
+        M('d5', 'Атака на e4.'),
+        M('Nc3', 'Защищает e4 развитием.', [
+          A('e5', 'good', 'Вариант продвижения: чёрные отвечают ...Bf5 и ...e6.'),
+          A('Nd2', 'good', 'То же самое, но конь не перекрывает пешку c.'),
+          A('exd5', 'ok', 'Разменный вариант — спокойно.')
+        ]),
+        M('dxe4', 'Чёрные разменивают центр и освобождают поле f5 для слона.'),
+        M('Nxe4', 'Конь в центре, но скоро станет мишенью.'),
+        M('Bf5', 'Классический вариант: слон выходит до ...e6 и атакует коня.', [
+          A('Nd7', 'good', 'Система Карпова — готовит ...Ngf6 без сдвоенных пешек.'),
+          A('Nf6', 'ok', 'После 5.Nxf6+ у чёрных сдваиваются пешки — играбельно, но структура хуже.')
+        ]),
+        M('Ng3', 'Атака на слона f5 с темпом.'),
+        M('Bg6', 'Слон отступает, сохраняя диагональ b1–h7.'),
+        M('h4', 'Угроза h5 и поимка слона! Чёрные должны дать ему убежище.', [
+          A('Nf3', 'good', 'Спокойное развитие.')
+        ]),
+        M('h6', 'Слон получает отступление на h7.', [
+          A('h5', 'good', 'Тоже возможно: пешка останавливает h-пешку, но ослабляет поле g5.')
+        ]),
+        M('Nf3', 'Развитие. Белые готовят h5.'),
+        M('Nd7', 'Не пускает коня на e5, где он атаковал бы слона g6.'),
+        M('h5', 'Пешка фиксирует пространство, слону придётся уйти на h7.'),
+        M('Bh7', 'Слон в безопасности.'),
+        M('Bd3', 'Белые предлагают размен: слон h7 — лучшая фигура чёрных.'),
+        M('Bxd3', 'Размен вынужден, иначе белые сами возьмут на h7.'),
+        M('Qxd3', 'Белые хорошо развиты, но позиция чёрных крепкая и без слабостей.'),
+        M('e6', 'Структура c6–e6. Дальше ...Ngf6, ...Qc7 и длинная рокировка. Дебют решён.')
+      ]
+    },
+
+    // ───────────────────────────── ОФГ ─────────────────────────────
+    {
+      id: 'qgd',
+      name: 'Отказанный ферзевый гамбит',
+      variation: 'Система Тартаковера',
+      eco: 'D58',
+      category: 'Закрытые начала · 1.d4',
+      side: 'black',
+      level: 'Средний',
+      summary: 'Классика ферзевых начал. Чёрные держат центр пешкой d5, поддерживая её ходом ...e6, и решают проблему слона c8 фианкеттированием ...b6 и ...Bb7.',
+      ideas: [
+        'Пешка e6 держит d5 — центр не отдаём',
+        'Развязка ...Be7 против связки Bg5',
+        'Ход ...h6 спрашивает слона',
+        'Слон c8 выходит на b7 — главная проблема ОФГ решена'
+      ],
+      moves: [
+        M('d4', 'Белые занимают центр. Пешка d4 сразу защищена ферзём.'),
+        M('d5', 'Классический симметричный ответ.', [
+          A('Nf6', 'good', 'Индийские защиты.'),
+          A('f5', 'ok', 'Голландская защита — агрессивно, но ослабляет короля.')
+        ]),
+        M('c4', 'Ферзевый гамбит: белые предлагают пешку, чтобы отвлечь пешку d5 от центра. Это не настоящая жертва — пешку почти всегда можно вернуть.'),
+        M('e6', 'Отказанный ферзевый гамбит: центр удерживается пешкой e6. Цена — слон c8 пока заперт.', [
+          A('dxc4', 'good', 'Принятый ферзевый гамбит: чёрные берут пешку, но не держатся за неё.'),
+          A('c6', 'good', 'Славянская защита — слон c8 остаётся свободным.'),
+          A('Nc6', 'ok', 'Защита Чигорина — нестандартно.'),
+          A('e5', 'ok', 'Контргамбит Альбина — острая жертва пешки.')
+        ]),
+        M('Nc3', 'Усиливает давление на d5.'),
+        M('Nf6', 'Защищает d5 развивающим ходом.'),
+        M('Bg5', 'Связка: конь f6 защищает d5, а слон связывает его с ферзём.', [
+          A('cxd5', 'good', 'Разменный вариант — план «атаки меньшинства».'),
+          A('Nf3', 'good', 'Гибко.'),
+          A('Bf4', 'good', 'Современное продолжение.')
+        ]),
+        M('Be7', 'Развязка: конь больше не связан с ферзём.', [
+          A('Nbd7', 'good', 'Тоже хорошо — и это ловушка! Если 5.cxd5 exd5 6.Nxd5??, то 6...Nxd5! 7.Bxd8 Bb4+ — и чёрные выигрывают фигуру.', ['cxd5', 'exd5', 'Nxd5', 'Nxd5', 'Bxd8', 'Bb4+', 'Qd2', 'Bxd2+', 'Kxd2', 'Kxd8'])
+        ]),
+        M('e3', 'Открывает слона f1 и укрепляет d4.'),
+        M('O-O', 'Король в безопасности.'),
+        M('Nf3', 'Развитие.'),
+        M('h6', 'Спрашивает слона: размен или отступление.'),
+        M('Bh4', 'Белые сохраняют связку.', [
+          A('Bxf6', 'good', 'Отдают слона за коня, но получают стабильный центр.')
+        ]),
+        M('b6', 'Система Тартаковера: слон c8 выйдет на b7. Это решение главной проблемы ОФГ.', [
+          A('Ne4', 'good', 'Система Ласкера — размены облегчают позицию.'),
+          A('Nbd7', 'good', 'Классика.')
+        ]),
+        M('Be2', 'Развитие и подготовка рокировки.', [
+          A('cxd5', 'good', 'Сразу уточняет структуру.'),
+          A('Rc1', 'good', 'Ладья на полуоткрытую линию.'),
+          A('Bd3', 'good', 'Слон на активную диагональ.')
+        ]),
+        M('Bb7', 'Слон на большой диагонали поддерживает d5 и будущий ...c5. Чёрные полностью развиты — дебют решён.')
+      ]
+    },
+
+    // ───────────────────────────── ЛОНДОН ─────────────────────────────
+    {
+      id: 'london',
+      name: 'Лондонская система',
+      variation: 'Против 1...d5',
+      eco: 'D02',
+      category: 'Закрытые начала · 1.d4',
+      side: 'white',
+      level: 'Начинающий',
+      summary: 'Универсальная система за белых: одна и та же расстановка против почти любой защиты. Слон выходит на f4 до хода e3, пешки c3–d4–e3 образуют «пирамиду».',
+      ideas: [
+        'Слон f4 выходит ДО e3, чтобы не быть запертым',
+        'Пирамида c3–d4–e3 — пешка d4 непробиваема',
+        'На ...Bd6 — Bg3: размен открывает белым линию h',
+        'Атака: Bd3, Ne5, f4, Qf3 на королевском фланге'
+      ],
+      moves: [
+        M('d4', 'Белые занимают центр.'),
+        M('d5', 'Симметрия.'),
+        M('Bf4', 'Лондонская система: слон выходит до e3, иначе он будет заперт.', [
+          A('c4', 'good', 'Ферзевый гамбит.'),
+          A('Nf3', 'good', 'Гибкий порядок ходов.')
+        ]),
+        M('Nf6', 'Развитие.'),
+        M('e3', 'Пирамида e3–d4 и слон f4 снаружи — надёжная конструкция.'),
+        M('e6', 'Чёрные строят прочный центр.', [
+          A('c5', 'good', 'Активнее: немедленный удар по d4.'),
+          A('Bf5', 'good', 'Симметрия — слон тоже выходит наружу.')
+        ]),
+        M('Nf3', 'Развитие, конь контролирует e5.'),
+        M('c5', 'Удар по d4 — главное, что должны делать чёрные против Лондона.'),
+        M('c3', 'Пирамида c3–d4–e3: пешка d4 защищена пешкой. Это суть системы.', [
+          A('Nbd2', 'good', 'Тоже нормально.'),
+          A('dxc5', 'ok', 'Отдаёт центр ради лишней пешки на время — после ...Bxc5 у чёрных активная игра.')
+        ]),
+        M('Nc6', 'Давление на d4.'),
+        M('Nbd2', 'Конь поддерживает e4 и Ne5 и не мешает пешке c3.', [
+          A('Bd3', 'good', 'Сначала слон — тоже хорошо.')
+        ]),
+        M('Bd6', 'Чёрные предлагают разменять главную фигуру белых — слона f4.'),
+        M('Bg3', 'Сохраняет слона. Если ...Bxg3 hxg3, у белых открывается линия h для атаки на короля.', [
+          A('Bxd6', 'good', 'Простой размен — равная игра.')
+        ]),
+        M('O-O', 'Чёрные рокируют.'),
+        M('Bd3', 'Слон нацелен на h7. План: Ne5, f4, Qf3 — атака на королевском фланге.'),
+        M('b6', 'Чёрные готовят ...Bb7 и контроль поля e4. Дебют выполнен — начинается борьба планов.')
+      ]
+    },
+
+    // ───────────────────────────── ДОМ. ИНДИЙСКАЯ ─────────────────────────────
+    {
+      id: 'kings-indian',
+      name: 'Староиндийская защита',
+      variation: 'Классическая система',
+      eco: 'E97',
+      category: 'Закрытые начала · 1.d4',
+      side: 'black',
+      level: 'Продвинутый',
+      summary: 'Гиперсовременная защита: чёрные отдают центр, ставят слона на g7, а затем бьют в центр ходом ...e5 и атакуют короля пешкой f.',
+      ideas: [
+        'Слон g7 — главная фигура чёрных',
+        'Удар ...e5 по центру после рокировки',
+        'После d5 — игра на разных флангах',
+        'План ...Ne7, ...Nd7/...Ne8 и ...f5 — штурм короля'
+      ],
+      moves: [
+        M('d4', 'Белые занимают центр.'),
+        M('Nf6', 'Гибкий ход: не пускает e4 и откладывает выбор структуры.'),
+        M('c4', 'Захват пространства.'),
+        M('g6', 'Готовим фианкетто — королевская индийская структура.', [
+          A('e6', 'good', 'Защита Нимцовича или новоиндийская.'),
+          A('c5', 'ok', 'Бенони — острая асимметрия.')
+        ]),
+        M('Nc3', 'Развитие и контроль e4.'),
+        M('Bg7', 'Фианкетто: слон на большой диагонали давит на центр.', [
+          A('d5', 'good', 'Защита Грюнфельда — сразу удар по центру.')
+        ]),
+        M('e4', 'Белые строят огромный центр c4–d4–e4.'),
+        M('d6', 'Чёрные не мешают: держат поле e5 и готовят ...e5.'),
+        M('Nf3', 'Развитие.', [
+          A('f3', 'good', 'Система Земиша — укрепляет e4 и готовит Be3, Qd2 и атаку пешками.'),
+          A('f4', 'ok', 'Атака четырёх пешек — максимум пространства, но центр может стать мишенью.'),
+          A('h3', 'good', 'Система Макогонова — не пускает фигуры чёрных на g4.')
+        ]),
+        M('O-O', 'Король в безопасности до начала борьбы в центре.'),
+        M('Be2', 'Классическая система: спокойное развитие.', [
+          A('Bg5', 'ok', 'Система Смыслова — связка коня f6.')
+        ]),
+        M('e5', 'Главный удар по центру. Белые должны решать: d5, dxe5 или держать напряжение.', [
+          A('c5', 'ok', 'Структура Бенони.'),
+          A('Nbd7', 'good', 'Подготовка ...e5.')
+        ]),
+        M('O-O', 'Белые не торопятся определять центр.', [
+          A('d5', 'good', 'Сразу закрыть центр (система Петросяна).'),
+          A('dxe5', 'ok', 'Размен ферзей: 7...dxe5 8.Qxd8 Rxd8 — у чёрных нет проблем.', ['dxe5', 'Qxd8', 'Rxd8'])
+        ]),
+        M('Nc6', 'Давление на d4 вынуждает белых определиться.'),
+        M('d5', 'Белые закрывают центр с темпом. Теперь игра на разных флангах: белые — на ферзевом (b4, c5), чёрные — на королевском (...f5).'),
+        M('Ne7', 'Конь освобождает дорогу пешке f. План: ...Nd7 или ...Ne8 и ...f5 — штурм короля белых.')
+      ]
+    },
+
+    // ───────────────────────────── СКАНДИНАВСКАЯ ─────────────────────────────
+    {
+      id: 'scandinavian',
+      name: 'Скандинавская защита',
+      variation: 'Главная линия 3...Qa5',
+      eco: 'B01',
+      category: 'Полуоткрытые начала · 1.e4',
+      side: 'black',
+      level: 'Начинающий',
+      summary: 'Простая и понятная защита: чёрные сразу атакуют e4. Ферзь выходит рано, но встаёт на безопасное поле a5.',
+      ideas: [
+        'Немедленная атака на центр ...d5',
+        'Ферзь на a5 — в безопасности и связывает коня c3',
+        'Слон c8 выходит на f5 до ...e6',
+        'Структура c6–e6 — надёжная, как в Каро-Канн'
+      ],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('d5', 'Скандинавская защита: чёрные немедленно атакуют e4. Мало теории — легко освоить.'),
+        M('exd5', 'Белые берут пешку.', [
+          A('e5', 'ok', 'Продвижение — после ...Bf5 и ...e6 чёрным удобно.'),
+          A('Nc3', 'ok', 'Предлагают перейти в другие дебюты.')
+        ]),
+        M('Qxd5', 'Чёрные отыгрывают пешку. Ферзь вышел рано — он станет мишенью, поэтому важно выбрать ему хорошее поле.', [
+          A('Nf6', 'good', 'Современный вариант: пешка отыгрывается конём, без раннего выхода ферзя.')
+        ]),
+        M('Nc3', 'Развитие с темпом: атака на ферзя.'),
+        M('Qa5', 'Лучшее поле: ферзь в безопасности и связывает коня c3.', [
+          A('Qd6', 'good', 'Современный вариант — тоже популярен.'),
+          A('Qd8', 'ok', 'Пассивно, но надёжно.'),
+          A('Qe5+', 'dubious', 'Шах ничего не даёт: после 4.Be2 ферзь снова придётся уводить — потеря темпа.', ['Be2'])
+        ]),
+        M('d4', 'Центр и открытие слона c1.'),
+        M('Nf6', 'Развитие и контроль e4.'),
+        M('Nf3', 'Развитие.'),
+        M('c6', 'Ферзь получает отступление на c7, пешка d5 будет поддержана. Солидно.'),
+        M('Bc4', 'Активный слон.'),
+        M('Bf5', 'Слон выходит до ...e6 — главное правило таких структур.'),
+        M('Bd2', 'Развязывает коня c3 — теперь угрожает Nd5.'),
+        M('e6', 'Крепкая структура c6–e6. Дальше ...Bb4, ...Nbd7 и рокировка. Позиция чёрных надёжная.')
+      ]
+    }
+  ];
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = OPENINGS;
+  root.OPENINGS = OPENINGS;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+  <script>
+/*
+ * Расширение базы: дополнительные дебюты. Формат тот же, что в data/openings.js.
+ * Подключается после openings.js и добавляет дебюты в общий массив OPENINGS.
+ */
+(function (root) {
+  const M = (san, comment, alternatives) => ({ san, comment, alternatives: alternatives || [] });
+  const A = (san, verdict, comment, line) => ({ san, verdict, comment, line: line || [] });
+
+  const EXTRA = [
+    // ───────────── ШОТЛАНДСКАЯ ─────────────
+    {
+      id: 'scotch', name: 'Шотландская партия', variation: 'Вариант Мизеса', eco: 'C45',
+      category: 'Открытые начала · 1.e4 e5', side: 'white', level: 'Начинающий',
+      summary: 'Белые сразу вскрывают центр ходом 3.d4, не давая чёрным времени на спокойное развитие. Простые и понятные идеи — любимое оружие Каспарова.',
+      ideas: ['Немедленный удар 3.d4 — центр вскрыт', 'Пешка e5 захватывает пространство и прогоняет коня f6', 'Ход c4 отнимает у коня поле d5', 'Сдвоенные пешки c у чёрных — долгосрочная слабость'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('e5', 'Симметричный ответ.'),
+        M('Nf3', 'Атака на e5.'),
+        M('Nc6', 'Защита развитием.'),
+        M('d4', 'Шотландская партия: белые сразу бьют в центр, не дожидаясь развития.', [
+          A('Bc4', 'good', 'Итальянская партия.'),
+          A('Bb5', 'good', 'Испанская партия.')
+        ]),
+        M('exd4', 'Чёрные вынуждены разменять: держать e5 неудобно.', [
+          A('d6', 'ok', 'Удерживает центр, но после 4.dxe5 или 4.Bb5 чёрные стеснены.'),
+          A('Nxd4', 'dubious', 'После 4.Nxd4 exd4 5.Qxd4 ферзь белых господствует в центре.', ['Nxd4', 'exd4', 'Qxd4'])
+        ]),
+        M('Nxd4', 'Конь в центре. У белых пешка e4 против пешки d7 — небольшой перевес в пространстве.'),
+        M('Nf6', 'Атака на e4.', [
+          A('Bc5', 'good', 'Классический вариант: 5.Be3 Qf6 6.c3 — давление на d4.')
+        ]),
+        M('Nxc6', 'Размен портит пешечную структуру чёрных.', [
+          A('Nc3', 'good', 'Шотландская партия четырёх коней — спокойнее.')
+        ]),
+        M('bxc6', 'Берём к центру: пешка c6 контролирует d5.'),
+        M('e5', 'Пешка прогоняет коня f6 и захватывает пространство.', [
+          A('Bd3', 'ok', 'Спокойное развитие — меньше претензий.')
+        ]),
+        M('Qe7', 'Связка: пешка e5 атакована ферзём, и белым надо защищаться.'),
+        M('Qe2', 'Защищает e5. Ферзь против ферзя на линии e.'),
+        M('Nd5', 'Конь прыгает в центр.'),
+        M('c4', 'Прогоняет коня с темпом.'),
+        M('Ba6', 'Ключевой трюк: слон связывает пешку c4 с ферзём e2. Если 9.cxd5??, то 9...Bxe2 — и белые теряют ферзя.', [
+          A('Nb6', 'good', 'Отступление — тоже основной ход.')
+        ]),
+        M('b3', 'Защищает c4 и снимает связку. Белые готовят Bb2 и g3.'),
+        M('g6', 'Слон f8 пойдёт на g7 и атакует пешку e5. Типичная позиция: у белых пространство, у чёрных — пара слонов и активность.')
+      ]
+    },
+
+    // ───────────── ДВА КОНЯ ─────────────
+    {
+      id: 'two-knights', name: 'Защита двух коней', variation: 'Главная линия 4.Ng5', eco: 'C59',
+      category: 'Открытые начала · 1.e4 e5', side: 'black', level: 'Средний',
+      summary: 'Активный ответ на Итальянскую партию. Если белые атакуют f7 ходом 4.Ng5, чёрные жертвуют пешку и получают отличное развитие и инициативу.',
+      ideas: ['Контратака на e4 вместо пассивной защиты', 'На 4.Ng5 — 4...d5! перекрывает слона c4', 'Не брать на d5 конём — 5...Na5!', 'Пешка за развитие: гоняем фигуры белых с темпом'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('e5', 'Симметричный ответ.'),
+        M('Nf3', 'Атака на e5.'),
+        M('Nc6', 'Защита развитием.'),
+        M('Bc4', 'Итальянский слон смотрит на f7.'),
+        M('Nf6', 'Защита двух коней: вместо ...Bc5 контратакуем пешку e4.', [
+          A('Bc5', 'good', 'Джуоко пиано — спокойнее.')
+        ]),
+        M('Ng5', 'Белые атакуют f7 дважды (конь и слон), а защищает её только король.', [
+          A('d3', 'good', 'Спокойный ход — переходит в Джуоко пианиссимо.'),
+          A('d4', 'good', 'Вскрытие центра (атака Макса Ланге и др.).'),
+          A('Nc3', 'ok', 'Партия четырёх коней.')
+        ]),
+        M('d5', 'Единственный хороший ход: пешка перекрывает диагональ слона c4.', [
+          A('Bc5', 'ok', 'Контратака Тракслера: 5.Nxf7 Bxf2+! — сумасшедшие осложнения. Только для тех, кто знает теорию.'),
+          A('h6', 'bad', 'Слишком медленно: 5.Nxf7 — вилка на ферзя и ладью.', ['Nxf7'])
+        ]),
+        M('exd5', 'Белые берут пешку, слон c4 снова смотрит на f7.'),
+        M('Na5', 'Главное правило этой позиции: не брать на d5 конём! Конь атакует слона c4.', [
+          A('Nxd5', 'dubious', 'Позволяет «жареную печёнку»: 6.Nxf7! Kxf7 7.Qf3+ — король выходит в центр под сильную атаку.', ['Nxf7', 'Kxf7', 'Qf3+', 'Ke6', 'Nc3']),
+          A('b5', 'ok', 'Вариант Ульвестада — коварно, но рискованно.'),
+          A('Nd4', 'ok', 'Вариант Фрица — редкость.')
+        ]),
+        M('Bb5+', 'Слон уходит с шахом, удерживая лишнюю пешку.', [
+          A('d3', 'ok', 'После 6...h6 7.Nf3 e4 у чёрных сильная инициатива за пешку.')
+        ]),
+        M('c6', 'Перекрываемся с темпом: слон снова атакован.'),
+        M('dxc6', 'Белые берут, пешка c6 тоже исчезает.'),
+        M('bxc6', 'Чёрные отдали пешку, зато будут гонять фигуры белых с темпом.'),
+        M('Be2', 'Слон отступает.', [
+          A('Qf3', 'ok', 'Активнее, но ферзь быстро становится мишенью.'),
+          A('Ba4', 'ok', 'Слон сохраняет связку, но стоит на краю.')
+        ]),
+        M('h6', 'Прогоняем коня с g5.'),
+        M('Nf3', 'Конь отступает.', [
+          A('Nh3', 'ok', 'Вариант Стейница: конь на краю, зато пешка f остаётся свободной.')
+        ]),
+        M('e4', 'Снова с темпом — захватываем пространство.'),
+        M('Ne5', 'Конь занимает центр.'),
+        M('Bd6', 'Атакуем коня. У чёрных пешка меньше, но отличное развитие и инициатива — классическая компенсация.')
+      ]
+    },
+
+    // ───────────── ПЕТРОВА ─────────────
+    {
+      id: 'petrov', name: 'Русская партия', variation: 'Защита Петрова, классический вариант', eco: 'C42',
+      category: 'Открытые начала · 1.e4 e5', side: 'black', level: 'Начинающий',
+      summary: 'Сверхнадёжная защита: чёрные контратакуют e4 вместо защиты e5. Позиции симметричные и прочные — любимое оружие сильнейших шахматистов в борьбе за ничью чёрными.',
+      ideas: ['Контратака 2...Nf6 вместо защиты e5', 'Сначала прогоняем коня (3...d6), потом берём e4', 'Нельзя бездумно копировать ходы белых', 'Конь e4 поддержан пешкой d5'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('e5', 'Симметричный ответ.'),
+        M('Nf3', 'Атака на e5.'),
+        M('Nf6', 'Защита Петрова: контратакуем e4 вместо защиты e5.', [
+          A('Nc6', 'good', 'Классическая защита пешки.')
+        ]),
+        M('Nxe5', 'Белые берут пешку.', [
+          A('d4', 'good', 'Система Стейница — вскрытие центра.'),
+          A('Nc3', 'ok', 'Партия трёх коней.')
+        ]),
+        M('d6', 'Сначала прогоняем коня! Копировать ходы белых нельзя.', [
+          A('Nxe4', 'bad', 'Ошибка: 4.Qe2! Если 4...Nf6??, то 5.Nc6+ — вскрытый шах, и ферзь чёрных потерян.', ['Qe2', 'Nf6', 'Nc6+'])
+        ]),
+        M('Nf3', 'Конь отступает.', [
+          A('Nxf7', 'dubious', 'Жертва Кохрейна: 4...Kxf7 — интересно, но некорректно.', ['Kxf7'])
+        ]),
+        M('Nxe4', 'Теперь пешка берётся безопасно — материал равный.'),
+        M('d4', 'Белые занимают центр.', [
+          A('Nc3', 'good', 'После 5...Nxc3 6.dxc3 белые рокируют длинно и атакуют.'),
+          A('Qe2', 'ok', '5...Qe7 — размен ферзей и сухая позиция.')
+        ]),
+        M('d5', 'Пешка поддерживает коня e4.'),
+        M('Bd3', 'Атака на коня.'),
+        M('Nc6', 'Развитие.', [
+          A('Bd6', 'good', 'Тоже главная линия.')
+        ]),
+        M('O-O', 'Белые рокируют.'),
+        M('Be7', 'Готовим рокировку.'),
+        M('c4', 'Подрыв центра чёрных.'),
+        M('Nb4', 'Атака на слона d3.'),
+        M('Be2', 'Слон сохраняется.'),
+        M('O-O', 'Чёрные завершили развитие. Позиция крепкая — классическая Русская партия.')
+      ]
+    },
+
+    // ───────────── КОРОЛЕВСКИЙ ГАМБИТ ─────────────
+    {
+      id: 'kings-gambit', name: 'Королевский гамбит', variation: 'Гамбит Кизерицкого', eco: 'C39',
+      category: 'Открытые начала · 1.e4 e5', side: 'white', level: 'Продвинутый',
+      summary: 'Романтика XIX века: белые жертвуют пешку f, чтобы отвлечь пешку e5, захватить центр и вскрыть линию f для атаки на короля.',
+      ideas: ['Жертва 2.f4 ради центра и линии f', '3.Nf3 не пускает ...Qh4+', 'h4 подрывает пешечную цепь g5–f4', 'Конь на e5 и слон c4 нацелены на f7'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('e5', 'Симметричный ответ.'),
+        M('f4', 'Королевский гамбит: жертвуем пешку f, чтобы отвлечь e5 и построить центр d4.', [
+          A('Nf3', 'good', 'Спокойные классические начала.')
+        ]),
+        M('exf4', 'Чёрные принимают жертву.', [
+          A('d5', 'good', 'Контргамбит Фалькбеера — встречная жертва.'),
+          A('Bc5', 'good', 'Отказанный гамбит: слон мешает белым рокировать (контролирует g1).')
+        ]),
+        M('Nf3', 'Не пускает ...Qh4+ и развивает коня.', [
+          A('Bc4', 'ok', 'Гамбит слона: допускает ...Qh4+, но король на f1 в безопасности.')
+        ]),
+        M('g5', 'Чёрные держатся за лишнюю пешку.', [
+          A('d5', 'good', 'Современная защита: пешка возвращается ради развития.'),
+          A('d6', 'good', 'Защита Фишера.'),
+          A('Nf6', 'good', 'Тоже солидно.')
+        ]),
+        M('h4', 'Сразу подрываем пешечную цепь g5–f4.', [
+          A('Bc4', 'ok', '4...g4 5.O-O!? — гамбит Муцио: жертва целого коня ради атаки.')
+        ]),
+        M('g4', 'Пешка идёт вперёд с темпом на коня.'),
+        M('Ne5', 'Гамбит Кизерицкого: конь прыгает в центр и атакует g4 и f7.', [
+          A('Ng5', 'dubious', 'Гамбит Альгайера: 5...h6 6.Nxf7 Kxf7 — жертва коня некорректна при точной защите.', ['h6', 'Nxf7', 'Kxf7'])
+        ]),
+        M('Nf6', 'Контратака на e4.', [
+          A('d6', 'good', 'Прогоняет коня.'),
+          A('Bg7', 'ok', 'Развитие, но e4 остаётся в покое.')
+        ]),
+        M('Bc4', 'Слон нацелен на f7.'),
+        M('d5', 'Перекрываем слона, отдавая пешку ради развития.'),
+        M('exd5', 'Белые берут.'),
+        M('Bd6', 'Развитие и атака на коня e5.'),
+        M('d4', 'Белые поддерживают коня и занимают центр. Острая обоюдная позиция — типичный королевский гамбит.')
+      ]
+    },
+
+    // ───────────── ДРАКОН ─────────────
+    {
+      id: 'sicilian-dragon', name: 'Сицилианская защита', variation: 'Вариант дракона, югославская атака', eco: 'B76–B79',
+      category: 'Полуоткрытые начала · 1.e4', side: 'black', level: 'Продвинутый',
+      summary: 'Слон на g7 — «огнедышащий дракон», направленный по большой диагонали на короля белых. Острейшая гонка атак при разносторонних рокировках.',
+      ideas: ['Слон g7 — главная фигура, его нельзя отдавать', 'Линия c и конь на c4/e5 — атака на короля белых', 'Белые: h4–h5, Bh6 — размен слона и мат по линии h', 'Каждый темп решает исход партии'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('c5', 'Сицилианская защита.'),
+        M('Nf3', 'Готовим d4.'),
+        M('d6', 'Контролируем e5.'),
+        M('d4', 'Открытая сицилианская.'),
+        M('cxd4', 'Фланговая пешка меняется на центральную.'),
+        M('Nxd4', 'Конь в центре.'),
+        M('Nf6', 'Атака на e4.'),
+        M('Nc3', 'Защита e4.'),
+        M('g6', 'Вариант дракона: готовим фианкетто.', [
+          A('a6', 'good', 'Вариант Найдорфа.'),
+          A('Nc6', 'good', 'Классическая система.')
+        ]),
+        M('Be3', 'Югославская атака: Be3, f3, Qd2, O-O-O и штурм пешками.', [
+          A('Be2', 'good', 'Классический вариант — спокойнее.'),
+          A('f4', 'ok', 'Атака Левенфиша.')
+        ]),
+        M('Bg7', 'Дракон: слон на длинной диагонали — сердце защиты и атаки.'),
+        M('f3', 'Не пускает ...Ng4 (атаку на слона e3) и укрепляет e4.', [
+          A('Qd2', 'dubious', 'Позволяет 7...Ng4! — конь атакует слона e3, и белые теряют пару слонов.', ['Ng4'])
+        ]),
+        M('O-O', 'Король в безопасности.'),
+        M('Qd2', 'Готовим длинную рокировку и Bh6.'),
+        M('Nc6', 'Развитие.'),
+        M('Bc4', 'Слон контролирует d5 и смотрит на f7.', [
+          A('O-O-O', 'good', 'Сразу длинная рокировка: 9...d5! — современная главная линия.')
+        ]),
+        M('Bd7', 'Развитие, готовим ...Rc8.'),
+        M('O-O-O', 'Рокировки разносторонние — начинается гонка.'),
+        M('Rc8', 'Ладья на полуоткрытой линии c — направлена на короля белых.'),
+        M('Bb3', 'Слон уходит от будущей атаки ...Ne5.'),
+        M('Ne5', 'Конь метит на c4 — давление на короля белых.'),
+        M('h4', 'Белые начинают штурм: h4–h5, Bh6 — размен главного защитника.'),
+        M('h5', 'Вариант Солтиса: чёрные останавливают пешку h. Классическая гонка атак.')
+      ]
+    },
+
+    // ───────────── СВЕШНИКОВ ─────────────
+    {
+      id: 'sicilian-sveshnikov', name: 'Сицилианская защита', variation: 'Вариант Свешникова', eco: 'B33',
+      category: 'Полуоткрытые начала · 1.e4', side: 'black', level: 'Продвинутый',
+      summary: 'Чёрные сразу играют ...e5, сознательно ослабляя поле d5 и пешку d6 ради активности фигур и пары слонов. Динамичная современная система.',
+      ideas: ['...e5 с темпом прогоняет коня d4', 'Поле d5 ослаблено — зато у чёрных активность', 'Конь белых уходит на a3 — на край доски', 'Подрыв ...f5 — главная идея после сдвоенных пешек'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('c5', 'Сицилианская защита.'),
+        M('Nf3', 'Готовим d4.'),
+        M('Nc6', 'Развитие и контроль d4.'),
+        M('d4', 'Открытая сицилианская.'),
+        M('cxd4', 'Размен.'),
+        M('Nxd4', 'Конь в центре.'),
+        M('Nf6', 'Атака на e4.'),
+        M('Nc3', 'Защита e4.'),
+        M('e5', 'Вариант Свешникова: с темпом прогоняем коня, жертвуя контролем над d5.', [
+          A('d6', 'good', 'Классическая система.'),
+          A('e6', 'good', 'Вариант Паульсена/Тайманова.')
+        ]),
+        M('Ndb5', 'Конь угрожает прыжком на d6 с шахом.', [
+          A('Nf3', 'ok', 'Пассивно — конь не мешает чёрным.'),
+          A('Nb3', 'ok', 'Тоже безобидно для чёрных.')
+        ]),
+        M('d6', 'Не пускаем коня на d6.'),
+        M('Bg5', 'Борьба за d5: слон разменяет коня f6, защитника этого поля.', [
+          A('Nd5', 'good', 'Спокойный вариант.')
+        ]),
+        M('a6', 'Прогоняем коня на край.'),
+        M('Na3', 'Конь на краю — плата за активность. Позже он вернётся через c2 или c4.'),
+        M('b5', 'Отнимаем у коня поле c4.'),
+        M('Bxf6', 'Убираем защитника d5.', [
+          A('Nd5', 'good', '9.Nd5 Be7 — другой главный ход.')
+        ]),
+        M('gxf6', 'Сдвоенные пешки, зато пара слонов и открытая линия g.'),
+        M('Nd5', 'Конь на идеальном поле.'),
+        M('f5', 'Подрыв e4 — главная идея: сдвоенная пешка становится оружием.'),
+        M('Bd3', 'Поддерживаем e4.'),
+        M('Be6', 'Развитие, дальше ...Bg7. Динамичное равновесие — типичный Свешников.')
+      ]
+    },
+
+    // ───────────── ПИРЦ ─────────────
+    {
+      id: 'pirc', name: 'Защита Пирца–Уфимцева', variation: 'Классическая система', eco: 'B08',
+      category: 'Полуоткрытые начала · 1.e4', side: 'black', level: 'Средний',
+      summary: 'Гипермодерн: чёрные пускают белых в центр, ставят слона на g7 и подрывают центр позже ходами ...e5 или ...c5.',
+      ideas: ['Центр отдан — его атакуют фигуры', 'Слон g7 давит на d4', 'Удар ...e5 после рокировки', 'После d5 — план ...Ne7 и ...f5'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('d6', 'Защита Пирца: не занимаем центр сразу — давить будем фигурами.', [
+          A('e5', 'good', 'Классика.'),
+          A('c5', 'good', 'Сицилианская.')
+        ]),
+        M('d4', 'Белые строят идеальный центр.'),
+        M('Nf6', 'Атака на e4.'),
+        M('Nc3', 'Защита e4.'),
+        M('g6', 'Фианкетто — слон пойдёт на g7.'),
+        M('Nf3', 'Классическая система: спокойное развитие.', [
+          A('f4', 'good', 'Австрийская атака — самая агрессивная.'),
+          A('Be3', 'good', 'План Qd2, Bh6 и атака на короля.')
+        ]),
+        M('Bg7', 'Слон на большой диагонали.'),
+        M('Be2', 'Развитие.'),
+        M('O-O', 'Король в безопасности.'),
+        M('O-O', 'Белые рокируют.'),
+        M('Bg4', 'Связка: размен на f3 ослабит контроль белых над d4.', [
+          A('c6', 'good', 'Гибкий ход.'),
+          A('Nc6', 'good', 'Давление на d4.')
+        ]),
+        M('Be3', 'Укрепляем d4.'),
+        M('Nc6', 'Давление на d4.'),
+        M('Qd2', 'Связываем ладьи, готовим Rad1.'),
+        M('e5', 'Удар по центру.'),
+        M('d5', 'Белые закрывают центр с темпом.'),
+        M('Ne7', 'Конь перестраивается. План: ...Nd7, ...f5 — игра на королевском фланге.')
+      ]
+    },
+
+    // ───────────── АЛЁХИН ─────────────
+    {
+      id: 'alekhine', name: 'Защита Алёхина', variation: 'Современный вариант', eco: 'B05',
+      category: 'Полуоткрытые начала · 1.e4', side: 'black', level: 'Средний',
+      summary: 'Провокация: конь зовёт белые пешки вперёд, чтобы потом атаковать растянутый центр.',
+      ideas: ['Конь провоцирует e5, c4, d4', 'Растянутый центр — мишень для ...d6', 'Связка ...Bg4 давит на d4', 'Конь b6 давит на c4 и d5'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('Nf6', 'Защита Алёхина: зовём пешку вперёд, чтобы потом её атаковать.'),
+        M('e5', 'Белые принимают вызов.', [
+          A('Nc3', 'good', 'Отказ от вызова — спокойно.')
+        ]),
+        M('Nd5', 'Конь в центре.'),
+        M('d4', 'Центр.', [
+          A('c4', 'good', 'Сразу прогнать коня: 3...Nb6 4.d4 d6.')
+        ]),
+        M('d6', 'Сразу атакуем растянутый центр.'),
+        M('Nf3', 'Современный вариант: спокойное развитие.', [
+          A('c4', 'good', 'После 4...Nb6 5.f4 — атака четырёх пешек: огромный центр, который может рухнуть.')
+        ]),
+        M('Bg4', 'Связка — давление на d4.', [
+          A('g6', 'good', 'Фианкетто.'),
+          A('dxe5', 'good', 'Размен в центре.')
+        ]),
+        M('Be2', 'Развязываемся.'),
+        M('e6', 'Прочная структура.'),
+        M('O-O', 'Король в безопасности.'),
+        M('Be7', 'Развитие.'),
+        M('c4', 'Прогоняем коня.'),
+        M('Nb6', 'Конь давит на c4.'),
+        M('h3', 'Спрашиваем слона.'),
+        M('Bh5', 'Сохраняем связку.'),
+        M('Nc3', 'Развитие.'),
+        M('O-O', 'Рокировка.'),
+        M('Be3', 'Укрепляем центр.'),
+        M('d5', 'Чёрные фиксируют центр: пешка c4 под давлением коня b6. Крепкая позиция для чёрных.')
+      ]
+    },
+
+    // ───────────── СЛАВЯНСКАЯ ─────────────
+    {
+      id: 'slav', name: 'Славянская защита', variation: 'Главная линия 5...Bf5', eco: 'D17–D18',
+      category: 'Закрытые начала · 1.d4', side: 'black', level: 'Средний',
+      summary: 'Пешка c6 поддерживает d5, а слон c8 остаётся свободным — главное преимущество перед ОФГ.',
+      ideas: ['...c6 держит d5 и не запирает слона', 'Взятие ...dxc4 с идеей ...b5', 'Слон на f5 до ...e6', 'Связка ...Bb4 и контроль e4'],
+      moves: [
+        M('d4', 'Белые занимают центр.'),
+        M('d5', 'Симметрия.'),
+        M('c4', 'Ферзевый гамбит.'),
+        M('c6', 'Славянская защита: поддерживаем d5 пешкой c — слон c8 не заперт.', [
+          A('e6', 'good', 'Отказанный ферзевый гамбит.'),
+          A('dxc4', 'good', 'Принятый ферзевый гамбит.')
+        ]),
+        M('Nf3', 'Развитие.', [
+          A('Nc3', 'good', 'Тоже главный ход.'),
+          A('cxd5', 'ok', 'Разменный вариант — симметрия.')
+        ]),
+        M('Nf6', 'Развитие.', [
+          A('Bf5', 'dubious', 'Преждевременно: 4.cxd5 cxd5 5.Qb3 — давление на b7 и d5.', ['cxd5', 'cxd5', 'Qb3'])
+        ]),
+        M('Nc3', 'Давление на d5.'),
+        M('dxc4', 'Теперь берём пешку — c6 поможет удержать её через ...b5.', [
+          A('e6', 'good', 'Полуславянская защита.'),
+          A('a6', 'good', 'Система Чебаненко.')
+        ]),
+        M('a4', 'Не пускает ...b5.', [
+          A('e4', 'ok', '5...b5 — гамбит, острые варианты.')
+        ]),
+        M('Bf5', 'Слон выходит наружу до ...e6.'),
+        M('e3', 'Готовим Bxc4.'),
+        M('e6', 'Прочная структура.'),
+        M('Bxc4', 'Пешка возвращена.'),
+        M('Bb4', 'Связка коня c3, контроль e4.'),
+        M('O-O', 'Рокировка.'),
+        M('O-O', 'Рокировка.'),
+        M('Qe2', 'Готовим e4.'),
+        M('Nbd7', 'Чёрные полностью развиты, позиция крепкая — главная линия Славянской.')
+      ]
+    },
+
+    // ───────────── НИМЦОВИЧ ─────────────
+    {
+      id: 'nimzo-indian', name: 'Защита Нимцовича', variation: 'Система Рубинштейна', eco: 'E54–E59',
+      category: 'Закрытые начала · 1.d4', side: 'black', level: 'Средний',
+      summary: 'Связка Bb4 борется за поле e4. Чёрные готовы отдать слона за коня, чтобы сдвоить пешки белых.',
+      ideas: ['Связка Bb4 — контроль e4', 'Слон за коня ради сдвоенных пешек c', 'Удары ...c5 и ...d5 по центру', 'Гибкость: структура выбирается по ходу'],
+      moves: [
+        M('d4', 'Белые занимают центр.'),
+        M('Nf6', 'Гибкий ход.'),
+        M('c4', 'Захват пространства.'),
+        M('e6', 'Готовим ...Bb4 или ...d5.'),
+        M('Nc3', 'Готовим e4.', [
+          A('Nf3', 'good', 'Избегает Нимцовича.'),
+          A('g3', 'good', 'Каталонское начало.')
+        ]),
+        M('Bb4', 'Связка: конь c3 больше не контролирует e4.'),
+        M('e3', 'Система Рубинштейна: спокойное развитие.', [
+          A('Qc2', 'good', 'Классический вариант — избегает сдвоенных пешек.'),
+          A('a3', 'ok', 'Система Земиша: сразу получаем пару слонов ценой сдвоенных пешек.'),
+          A('Bg5', 'ok', 'Ленинградская система.')
+        ]),
+        M('O-O', 'Рокировка.'),
+        M('Bd3', 'Развитие.'),
+        M('d5', 'Занимаем центр.'),
+        M('Nf3', 'Развитие.'),
+        M('c5', 'Удар по d4.'),
+        M('O-O', 'Рокировка.'),
+        M('Nc6', 'Давление на d4.'),
+        M('a3', 'Слону пора решать.'),
+        M('Bxc3', 'Слон за коня — у белых сдвоенные пешки c.'),
+        M('bxc3', 'Белые получили пару слонов, но пешки сдвоены.'),
+        M('dxc4', 'Размен — белому слону придётся снова потратить ход.'),
+        M('Bxc4', 'Слон забирает пешку.'),
+        M('Qc7', 'Готовим ...e5. Классическая позиция Рубинштейна.')
+      ]
+    },
+
+    // ───────────── ГРЮНФЕЛЬД ─────────────
+    {
+      id: 'grunfeld', name: 'Защита Грюнфельда', variation: 'Разменный вариант', eco: 'D85–D87',
+      category: 'Закрытые начала · 1.d4', side: 'black', level: 'Продвинутый',
+      summary: 'Чёрные позволяют белым построить огромный центр, а затем атакуют его слоном g7 и ударами ...c5 и ...Nc6.',
+      ideas: ['Удар ...d5 сразу', 'Размен на c3 — центр белых становится мишенью', 'Слон g7 давит на c3 и d4', 'Удары ...c5 и ...Nc6 по d4'],
+      moves: [
+        M('d4', 'Белые занимают центр.'),
+        M('Nf6', 'Гибкий ход.'),
+        M('c4', 'Захват пространства.'),
+        M('g6', 'Готовим фианкетто.'),
+        M('Nc3', 'Развитие.'),
+        M('d5', 'Защита Грюнфельда: сразу удар в центр.', [
+          A('Bg7', 'good', 'Староиндийская защита.')
+        ]),
+        M('cxd5', 'Разменный вариант.', [
+          A('Nf3', 'good', 'Спокойно.'),
+          A('Bf4', 'good', 'Активный ход.')
+        ]),
+        M('Nxd5', 'Конь отбирает пешку.'),
+        M('e4', 'Огромный центр с темпом.'),
+        M('Nxc3', 'Размен: центр белых крепок, но стал мишенью.', [
+          A('Nb6', 'ok', 'Пассивно.')
+        ]),
+        M('bxc3', 'Пешки c3–d4–e4.'),
+        M('Bg7', 'Слон атакует c3 и d4.'),
+        M('Bc4', 'Классический разменный вариант.', [
+          A('Nf3', 'good', 'Современный главный ход.')
+        ]),
+        M('c5', 'Удар по d4.'),
+        M('Ne2', 'Конь поддерживает d4 и не боится связки ...Bg4.'),
+        M('Nc6', 'Ещё давление на d4.'),
+        M('Be3', 'Защищаем d4.'),
+        M('O-O', 'Рокировка.'),
+        M('O-O', 'Белые держат центр, чёрные давят на него — классический Грюнфельд.')
+      ]
+    },
+
+    // ───────────── ПФГ ─────────────
+    {
+      id: 'qga', name: 'Принятый ферзевый гамбит', variation: 'Классический вариант', eco: 'D27',
+      category: 'Закрытые начала · 1.d4', side: 'black', level: 'Начинающий',
+      summary: 'Чёрные берут пешку c4, но не держатся за неё: задача — быстро развиться и ударить ...c5.',
+      ideas: ['Пешку c4 не держим — она всё равно вернётся', 'Быстрое развитие и удар ...c5', 'Ход ...a6 с идеей ...b5', 'Борьба против изолированной пешки d4'],
+      moves: [
+        M('d4', 'Белые занимают центр.'),
+        M('d5', 'Симметрия.'),
+        M('c4', 'Ферзевый гамбит.'),
+        M('dxc4', 'Принятый гамбит: берём пешку, но держать её не будем.'),
+        M('Nf3', 'Не пускаем ...e5.', [
+          A('e4', 'good', 'Центр сразу.'),
+          A('e3', 'good', 'Сразу готовим Bxc4.')
+        ]),
+        M('Nf6', 'Развитие.', [
+          A('b5', 'bad', 'Пешку не удержать: 4.a4 c6 5.axb5 cxb5 6.b3 — ферзевый фланг разрушен.', ['a4', 'c6', 'axb5', 'cxb5', 'b3'])
+        ]),
+        M('e3', 'Готовим Bxc4.'),
+        M('e6', 'Открываем слона f8.'),
+        M('Bxc4', 'Пешка возвращена.'),
+        M('c5', 'Главный удар по центру.'),
+        M('O-O', 'Рокировка.'),
+        M('a6', 'Готовим ...b5 с темпом на слона.'),
+        M('a4', 'Не пускаем ...b5.', [
+          A('dxc5', 'good', 'Размен ферзей — ровный эндшпиль.')
+        ]),
+        M('Nc6', 'Развитие.'),
+        M('Qe2', 'Готовим Rd1.'),
+        M('cxd4', 'Размен в центре.'),
+        M('Rd1', 'Ладья на открытой линии.'),
+        M('Be7', 'Развитие.'),
+        M('exd4', 'У белых изолированная пешка d4: активность против слабости.'),
+        M('O-O', 'Чёрные будут блокировать поле d5. Классическая позиция с изолятором.')
+      ]
+    },
+
+    // ───────────── АНГЛИЙСКОЕ ─────────────
+    {
+      id: 'english', name: 'Английское начало', variation: 'Четыре коня', eco: 'A28–A29',
+      category: 'Фланговые начала', side: 'white', level: 'Средний',
+      summary: 'Ход 1.c4 борется за центр с фланга. После 1...e5 получается «сицилианская наоборот» с лишним темпом у белых.',
+      ideas: ['c4 контролирует d5', 'Фианкетто g2 — давление по большой диагонали', 'Игра по линии c и на ферзевом фланге', 'Гибкость: можно перейти в ферзевые начала'],
+      moves: [
+        M('c4', 'Английское начало: контроль d5 с фланга.', [
+          A('e4', 'good', 'Открытые начала.'),
+          A('d4', 'good', 'Ферзевые начала.')
+        ]),
+        M('e5', 'Сицилианская защита наоборот.', [
+          A('Nf6', 'good', 'Гибкий ход.'),
+          A('c5', 'good', 'Симметричный вариант.')
+        ]),
+        M('Nc3', 'Контроль d5.'),
+        M('Nf6', 'Развитие.'),
+        M('Nf3', 'Четыре коня (после ...Nc6).', [
+          A('g3', 'good', 'Сразу фианкетто.')
+        ]),
+        M('Nc6', 'Развитие.'),
+        M('g3', 'Фианкетто: слон g2 будет давить по большой диагонали.', [
+          A('d4', 'good', '4...exd4 5.Nxd4 — открытая игра.'),
+          A('e3', 'ok', 'Спокойно.')
+        ]),
+        M('d5', 'Чёрные занимают центр — сицилианская с лишним темпом у белых.', [
+          A('Bb4', 'good', 'Связка — тоже популярно.')
+        ]),
+        M('cxd5', 'Размен.'),
+        M('Nxd5', 'Конь в центре.'),
+        M('Bg2', 'Давление на d5 и c6.'),
+        M('Nb6', 'Конь уходит от давления.', [
+          A('Nxc3', 'ok', 'Размен укрепляет центр белых.')
+        ]),
+        M('O-O', 'Рокировка.'),
+        M('Be7', 'Развитие.'),
+        M('d3', 'Гибкий ход: дальше Be3, Rc1.'),
+        M('O-O', 'Рокировка.'),
+        M('Be3', 'План: Rc1, Na4 и игра по линии c.')
+      ]
+    },
+
+    // ───────────── КАТАЛОНСКОЕ ─────────────
+    {
+      id: 'catalan', name: 'Каталонское начало', variation: 'Открытый вариант', eco: 'E04–E05',
+      category: 'Фланговые начала', side: 'white', level: 'Продвинутый',
+      summary: 'Ферзевый гамбит со слоном на g2: давление на d5 и ферзевый фланг. Белые легко жертвуют пешку c4, зная, что вернут её с инициативой.',
+      ideas: ['Слон g2 — главная фигура белых', 'Пешка c4 возвращается ходом Qc2/Qa4', 'Давление на ферзевый фланг чёрных', 'Долгое позиционное давление'],
+      moves: [
+        M('d4', 'Белые занимают центр.'),
+        M('Nf6', 'Гибкий ход.'),
+        M('c4', 'Захват пространства.'),
+        M('e6', 'Готовим ...d5.'),
+        M('g3', 'Каталон: слон g2 будет давить на d5 и ферзевый фланг.', [
+          A('Nc3', 'good', 'Нимцович / ОФГ.'),
+          A('Nf3', 'good', 'Гибко.')
+        ]),
+        M('d5', 'Центр.', [
+          A('Bb4+', 'good', '4.Bd2 — каталонский Боголюбов.'),
+          A('c5', 'ok', 'Бенони-структура.')
+        ]),
+        M('Bg2', 'Фианкетто.'),
+        M('Be7', 'Развитие.', [
+          A('dxc4', 'good', 'Открытый каталон сразу.')
+        ]),
+        M('Nf3', 'Развитие.'),
+        M('O-O', 'Рокировка.'),
+        M('O-O', 'Рокировка.'),
+        M('dxc4', 'Чёрные берут пешку — белые вернут её с давлением.', [
+          A('c6', 'good', 'Закрытый каталон — прочно.')
+        ]),
+        M('Qc2', 'Отыгрываем c4.'),
+        M('a6', 'Готовим ...b5.'),
+        M('Qxc4', 'Пешка возвращена.'),
+        M('b5', 'С темпом на ферзя.'),
+        M('Qc2', 'Ферзь отступает.'),
+        M('Bb7', 'Слон противостоит слону g2.'),
+        M('Bd2', 'План: Ba5, Rc1 — давление на ферзевый фланг, ослабленный ходами ...a6 и ...b5.')
+      ]
+    },
+
+    // ───────────── ГОЛЛАНДСКАЯ ─────────────
+    {
+      id: 'dutch', name: 'Голландская защита', variation: 'Ленинградский вариант', eco: 'A87–A89',
+      category: 'Фланговые начала', side: 'black', level: 'Средний',
+      summary: 'Пешка f5 контролирует e4 и готовит атаку на королевском фланге. Плата — ослабление короля.',
+      ideas: ['f5 контролирует e4', 'Ленинградский вариант: слон g7', 'Удар ...e5 при поддержке ...Qe8', 'Игра на королевском фланге'],
+      moves: [
+        M('d4', 'Белые занимают центр.'),
+        M('f5', 'Голландская защита: контроль e4 пешкой f.', [
+          A('d5', 'good', 'Классика.'),
+          A('Nf6', 'good', 'Индийские защиты.')
+        ]),
+        M('g3', 'Фианкетто — лучший план против голландской.', [
+          A('Bg5', 'good', 'Неприятный ход: провоцирует ...h6 и ...g5.'),
+          A('e4', 'ok', 'Гамбит Стаунтона: 2...fxe4 — острые варианты.')
+        ]),
+        M('Nf6', 'Развитие.'),
+        M('Bg2', 'Слон на большой диагонали.'),
+        M('g6', 'Ленинградский вариант: слон пойдёт на g7.', [
+          A('e6', 'good', 'Стонуолл или классика.')
+        ]),
+        M('Nf3', 'Развитие.'),
+        M('Bg7', 'Фианкетто.'),
+        M('O-O', 'Рокировка.'),
+        M('O-O', 'Рокировка.'),
+        M('c4', 'Захват пространства.'),
+        M('d6', 'Готовим ...e5.'),
+        M('Nc3', 'Развитие.'),
+        M('Qe8', 'Ферзь поддерживает ...e5 и может перейти на h5 или f7.', [
+          A('c6', 'good', 'Гибко.'),
+          A('Nc6', 'good', 'Тоже популярно.')
+        ]),
+        M('d5', 'Белые не пускают ...e5 в удобной форме.'),
+        M('a5', 'Закрепляем поле c5 для коня (Na6–c5). Динамичная позиция.')
+      ]
+    },
+
+    // ───────────── ВЕНСКАЯ ─────────────
+    {
+      id: 'vienna', name: 'Венская партия', variation: 'Венский гамбит', eco: 'C29',
+      category: 'Открытые начала · 1.e4 e5', side: 'white', level: 'Начинающий',
+      summary: 'Конь c3 поддерживает подрыв f4 — королевский гамбит в улучшенной форме. Острая игра с понятными идеями.',
+      ideas: ['Конь c3 поддерживает e4 и f4', 'Подрыв f4 вскрывает линию f', 'На ...d5 — fxe5 и пешка e5 в центре', 'Атака по линии f'],
+      moves: [
+        M('e4', 'Белые занимают центр.'),
+        M('e5', 'Симметрия.'),
+        M('Nc3', 'Венская партия: конь поддерживает будущий f4.', [
+          A('Nf3', 'good', 'Классика.')
+        ]),
+        M('Nf6', 'Развитие.', [
+          A('Nc6', 'good', 'Тоже хорошо.'),
+          A('Bc5', 'good', 'Активно.')
+        ]),
+        M('f4', 'Венский гамбит: подрыв центра.', [
+          A('Bc4', 'good', 'Спокойнее.'),
+          A('g3', 'ok', 'Фианкетто.')
+        ]),
+        M('d5', 'Лучший ответ — контрудар в центре.', [
+          A('exf4', 'dubious', '4.e5 Ng8 5.Nf3 — белые получают пространство и центр.', ['e5', 'Ng8', 'Nf3'])
+        ]),
+        M('fxe5', 'Берём пешку.', [
+          A('exd5', 'good', 'Тоже играбельно.')
+        ]),
+        M('Nxe4', 'Конь в центре — сильная позиция.'),
+        M('Nf3', 'Защищаем e5.', [
+          A('Qf3', 'good', 'Атака на коня — вариант Паульсена.')
+        ]),
+        M('Be7', 'Развитие.'),
+        M('d4', 'Центр.'),
+        M('O-O', 'Рокировка.'),
+        M('Bd3', 'Атака на коня e4.'),
+        M('f5', 'Поддерживаем коня.'),
+        M('exf6', 'Взятие на проходе.'),
+        M('Bxf6', 'Слон отбирает пешку.'),
+        M('O-O', 'Белые развиты, линия f открыта — обоюдоострая игра.')
+      ]
+    }
+  ];
+
+  const list = root.OPENINGS || (root.OPENINGS = []);
+  list.push(...EXTRA);
+  if (typeof module !== 'undefined' && module.exports) module.exports = EXTRA;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+  <script>
+/* Обёртка над Telegram WebApp API с безопасным fallback для обычного браузера. */
+(function () {
+  'use strict';
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const inTelegram = !!(tg && tg.initData);
+  const atLeast = (v) => !!(tg && tg.isVersionAtLeast && tg.isVersionAtLeast(v));
+  let backHandler = null;
+
+  const TG = {
+    inTelegram,
+    raw: tg,
+
+    init() {
+      if (!inTelegram) { document.documentElement.classList.add('no-tg'); return; }
+      try {
+        tg.ready();
+        tg.expand();
+        if (atLeast('7.7') && tg.disableVerticalSwipes) tg.disableVerticalSwipes(); // чтобы свайп по доске не закрывал приложение
+        if (atLeast('6.1')) {
+          const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+          if (bg) { tg.setHeaderColor('bg_color'); tg.setBackgroundColor(bg); }
+        }
+      } catch (e) { /* старые клиенты */ }
+    },
+
+    /** kind: light|medium|heavy|success|error|warning|select */
+    haptic(kind) {
+      if (!inTelegram || !tg.HapticFeedback || !atLeast('6.1')) return;
+      try {
+        if (kind === 'success' || kind === 'error' || kind === 'warning') tg.HapticFeedback.notificationOccurred(kind);
+        else if (kind === 'select') tg.HapticFeedback.selectionChanged();
+        else tg.HapticFeedback.impactOccurred(kind || 'light');
+      } catch (e) {}
+    },
+
+    /** Нативная кнопка «Назад» Telegram. Возвращает true, если используется нативная кнопка. */
+    setBack(handler) {
+      if (!inTelegram || !atLeast('6.1')) return false;
+      try {
+        if (backHandler) tg.BackButton.offClick(backHandler);
+        backHandler = handler || null;
+        if (handler) { tg.BackButton.onClick(handler); tg.BackButton.show(); }
+        else tg.BackButton.hide();
+        return true;
+      } catch (e) { return false; }
+    },
+
+    userName() {
+      const u = inTelegram && tg.initDataUnsafe && tg.initDataUnsafe.user;
+      return u ? u.first_name : null;
+    }
+  };
+
+  window.TG = TG;
+})();
+
+</script>
+  <script>
+/* Прогресс пользователя: Telegram CloudStorage (синхронизируется между устройствами) + localStorage как запасной вариант. */
+(function () {
+  'use strict';
+  const KEY = 'progress_v1';
+  const tg = window.Telegram && window.Telegram.WebApp;
+  const useCloud = !!(tg && tg.initData && tg.CloudStorage && tg.isVersionAtLeast && tg.isVersionAtLeast('6.9'));
+
+  function readLocal() {
+    try { return JSON.parse(localStorage.getItem('chess_openings_' + KEY) || '{}'); } catch (e) { return {}; }
+  }
+  function writeLocal(obj) {
+    try { localStorage.setItem('chess_openings_' + KEY, JSON.stringify(obj)); } catch (e) {}
+  }
+
+  window.ProgressStore = {
+    load() {
+      return new Promise((resolve) => {
+        if (!useCloud) return resolve(readLocal());
+        try {
+          tg.CloudStorage.getItem(KEY, (err, val) => {
+            if (err || !val) return resolve(readLocal());
+            try { resolve(JSON.parse(val)); } catch (e) { resolve(readLocal()); }
+          });
+        } catch (e) { resolve(readLocal()); }
+      });
+    },
+    save(obj) {
+      writeLocal(obj);
+      if (useCloud) { try { tg.CloudStorage.setItem(KEY, JSON.stringify(obj), () => {}); } catch (e) {} }
+    }
+  };
+})();
+
+</script>
+  <script>
+/* Шахматная доска: отрисовка, подсветка, стрелки, ввод ходов касанием. */
+(function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  const FILES = 'abcdefgh';
+  const GLYPH = { k: '♚', q: '♛', r: '♜', b: '♝', n: '♞', p: '♟' };
+  const ARROW_COLORS = { best: '#2e9e44', good: '#3a8ee6', ok: '#8a8f98', dubious: '#e69a28', bad: '#e04848', main: '#2e9e44' };
+
+  class Board {
+    constructor(el, opts = {}) {
+      this.el = el;
+      this.onSquare = opts.onSquare || null;
+      this.orientation = 'white';
+      this.el.classList.add('board');
+      this.grid = document.createElement('div');
+      this.grid.className = 'board-grid';
+      for (let i = 0; i < 64; i++) {
+        const d = document.createElement('div');
+        d.className = 'sq';
+        this.grid.appendChild(d);
+      }
+      this.svg = document.createElementNS(NS, 'svg');
+      this.svg.setAttribute('viewBox', '0 0 8 8');
+      this.svg.setAttribute('class', 'arrows');
+      let defs = '<defs>';
+      for (const [k, c] of Object.entries(ARROW_COLORS)) {
+        defs += `<marker id="ah-${k}" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="3.2" markerHeight="3.2" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${c}"/></marker>`;
+      }
+      this.svg.innerHTML = defs + '</defs><g class="arrow-layer"></g>';
+      this.el.append(this.grid, this.svg);
+      this.grid.addEventListener('click', (e) => {
+        const sq = e.target.closest('.sq');
+        if (sq && this.onSquare) this.onSquare(sq.dataset.sq);
+      });
+    }
+
+    setOrientation(o) { this.orientation = o; }
+
+    xy(name) {
+      const f = FILES.indexOf(name[0]), r = 8 - parseInt(name[1], 10);
+      const flip = this.orientation === 'black';
+      return [(flip ? 7 - f : f) + 0.5, (flip ? 7 - r : r) + 0.5];
+    }
+
+    /**
+     * opts: lastMove {from,to}, selected, targets[], hint, check, arrows [{from,to,kind}], flash {sq, kind}
+     */
+    render(game, opts = {}) {
+      const cells = this.grid.children;
+      const flip = this.orientation === 'black';
+      const b = game.board();
+      const targets = new Set(opts.targets || []);
+      for (let i = 0; i < 64; i++) {
+        const row = i >> 3, col = i & 7;
+        const r = flip ? 7 - row : row, f = flip ? 7 - col : col;
+        const name = FILES[f] + (8 - r);
+        const cell = cells[i];
+        cell.dataset.sq = name;
+        let cls = 'sq ' + ((r + f) % 2 === 0 ? 'light' : 'dark');
+        if (opts.lastMove && (name === opts.lastMove.from || name === opts.lastMove.to)) cls += ' last';
+        if (opts.selected === name) cls += ' sel';
+        if (opts.hint === name) cls += ' hint';
+        if (opts.check === name) cls += ' check';
+        if (opts.flash && opts.flash.sq === name) cls += ' flash-' + opts.flash.kind;
+        cell.className = cls;
+        const p = b[r][f];
+        let html = '';
+        if (col === 0) html += `<span class="coord rank">${8 - r}</span>`;
+        if (row === 7) html += `<span class="coord file">${FILES[f]}</span>`;
+        if (p) html += `<span class="pc ${p.color}">${GLYPH[p.type]}︎</span>`;
+        if (targets.has(name)) html += `<span class="${p ? 'cap' : 'dot'}"></span>`;
+        cell.innerHTML = html;
+      }
+      this.drawArrows(opts.arrows || []);
+    }
+
+    drawArrows(arrows) {
+      const layer = this.svg.querySelector('.arrow-layer');
+      layer.innerHTML = '';
+      for (const a of arrows) {
+        const [x1, y1] = this.xy(a.from), [x2, y2] = this.xy(a.to);
+        const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+        const ex = x2 - (dx / len) * 0.32, ey = y2 - (dy / len) * 0.32;
+        const kind = ARROW_COLORS[a.kind] ? a.kind : 'main';
+        const line = document.createElementNS(NS, 'line');
+        line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+        line.setAttribute('x2', ex); line.setAttribute('y2', ey);
+        line.setAttribute('stroke', ARROW_COLORS[kind]);
+        line.setAttribute('stroke-width', '0.17');
+        line.setAttribute('stroke-linecap', 'round');
+        line.setAttribute('opacity', '0.85');
+        line.setAttribute('marker-end', `url(#ah-${kind})`);
+        layer.appendChild(line);
+      }
+    }
+  }
+
+  Board.ARROW_COLORS = ARROW_COLORS;
+  window.Board = Board;
+})();
+
+</script>
+  <script>
+/* Учебные линии. Оценки здесь педагогические, не компьютерный анализ. */
+(function (root) {
+  const start = [
+    ['e4', 'Пешка занимает центр и открывает дорогу слону f1. Перед ходом проверь: не отдаёшь ли ты фигуру?', 'Займи центр пешкой и открой дорогу королевскому слону.'],
+    ['e5', 'Чёрные тоже занимают центр и контролируют d4. Теперь полезно развиться с нападением.'],
+    ['Nf3', 'Конь выходит к центру и атакует пешку e5. Один ход решает две задачи: развитие и давление.', 'Развей коня так, чтобы он напал на e5.'],
+    ['Nc6', 'Конь c6 защищает пешку e5. Сразу взять её конём уже не получится без ответного взятия.'],
+    ['Bc4', 'Слон выходит на активную диагональ и смотрит на f7. Это давление, но само по себе ещё не угроза мата.', 'Развей слона на диагональ к f7.']
+  ];
+  const d3 = ['d3', 'Пешка d3 защищает e4 и открывает слону c1 дорогу. Мы выбираем спокойное развитие.', 'Укрепи e4 пешкой и открой дорогу второму слону.'];
+  const castle = ['O-O', 'Король уходит из центра, ладья приближается к центральным линиям. Для хода нажми e1, затем g1.', 'Уведи короля из центра короткой рокировкой: e1 → g1.'];
+  const nc3 = ['Nc3', 'Второй конь развивается и защищает e4. Дальше развивай слона c1 и готовь центральные ходы.', 'Развей оставшегося коня к центру.'];
+  const lines = [
+    { id: 'classical', name: 'Слон на c5', plan: 'Развивай слона c1, соединяй ладьи. Перед d4 подготовь центр и проверь ответ соперника. Пешка c2 пока свободна для c3.', moves: [...start,
+      ['Bc5', 'Чёрные развивают слона и давят на f2. Можно сначала укрепить центр d3 или сразу рокировать.'], d3,
+      ['Nf6', 'Конь нападает на e4, но пешка d3 уже её защищает. Паниковать и двигать ту же фигуру снова не нужно.'], castle,
+      ['d6', 'Чёрные укрепляют e5 и открывают дорогу слону c8. Обе стороны готовят дальнейшее развитие.']] },
+    { id: 'castle-first', name: 'Сначала рокировка', plan: 'Ты пришёл к той же позиции другим порядком ходов. Важны положение фигур и угрозы, а не только запомненная последовательность.', moves: [...start,
+      ['Bc5', 'Чёрные развивают слона и давят на f2. Можно сначала укрепить центр d3 или сразу рокировать.'], castle,
+      ['Nf6', 'Конь атакует e4. В этом учебном плане укрепим пешку и откроем дорогу слону c1.'], d3,
+      ['d6', 'Чёрные укрепляют центр. Получилась та же позиция, что и при d3 перед рокировкой.']] },
+    { id: 'two-knights', name: 'Конь атакует e4', plan: 'Развивай слона c1, затем подключай ладьи. Не начинай атаку только потому, что слон смотрит на f7: сначала посчитай защитников и ответы.', moves: [...start,
+      ['Nf6', 'Защита двух коней: чёрные сразу атакуют e4. Спокойный ответ — защитить её ходом d3.'], d3,
+      ['Bc5', 'Чёрные выводят слона. Пешка e4 защищена, теперь можно заняться безопасностью короля.'], castle,
+      ['O-O', 'Чёрные тоже прячут короля. Немедленной необходимости атаковать нет: заверши развитие.'], nc3,
+      ['d6', 'Чёрные укрепляют центр. Дебютный план выполнен: король в безопасности, лёгкие фигуры развиваются.']] },
+    { id: 'quiet', name: 'Соперник укрепляет центр', plan: 'У тебя безопасный король и развитые кони. Выведи слона c1; перед продвижением пешек оцени, какие поля они перестанут защищать.', moves: [...start,
+      ['d6', 'Чёрные защищают e5 пешкой, но слону f8 теперь теснее. Можно спокойно укрепить свой центр.'], d3,
+      ['Be7', 'Слон готовит рокировку. Он не давит на f2: оценивай реальную позицию, а не угрозы из другого варианта.'], castle,
+      ['Nf6', 'Конь атакует e4, которую уже защищает пешка d3. Продолжай развитие.'], nc3,
+      ['O-O', 'Король чёрных в безопасности. Теперь нужен план на середину партии, а не бесконечные пешечные ходы.']] }
+  ];
+  const tree = { children: {}, path: [] };
+  for (const line of lines) {
+    let node = tree;
+    for (const [san, text, hint] of line.moves) {
+      node.children[san] ||= { san, text, hint, children: {}, path: [...node.path, san] };
+      node = node.children[san];
+    }
+    node.result = { id: line.id, name: line.name, plan: line.plan };
+  }
+  const course = { tree, lines };
+  if (typeof module !== 'undefined') module.exports = course;
+  else root.ChessCourse = course;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+  <script>
+/* Маршрут использует общее хранилище, но отдельное пространство прогресса. */
+(function () {
+  'use strict';
+  window.openCourse = function ({ app, progress, save, exit }) {
+    const data = window.ChessCourse;
+    const record = progress.course_v1 || { concepts: [], completed: {} };
+    const persist = () => { progress.course_v1 = record; save(); };
+    const button = (text, action, primary = false) => {
+      const b = document.createElement('button');
+      b.className = 'btn wide' + (primary ? ' primary' : ''); b.textContent = text;
+      b.onclick = action; return b;
+    };
+    function frame(title) {
+      app.innerHTML = '<div class="topbar"><button class="back-btn" aria-label="Назад">‹</button><h1 class="course-title"></h1></div><div class="panel" id="course-panel"></div>';
+      app.querySelector('h1').textContent = title;
+      app.querySelector('.back-btn').onclick = home;
+      window.TG.setBack(home);
+      window.scrollTo(0, 0);
+      return app.querySelector('#course-panel');
+    }
+    const concepts = [
+      { title: 'Развитие с целью', text: 'Правила ты уже знаешь. В начале партии борись за центр, выводи фигуры и обеспечивай безопасность короля. Перед каждым ходом проверяй шахи, взятия и угрозы соперника.', question: 'После 1.e4 e5 что делает ход 2.Nf3 полезным?', answers: ['Развивает коня и атакует e5', 'Гарантирует выигрыш пешки', 'Сразу создаёт матовую угрозу'], correct: 0, why: 'Конь выходит к центру с нападением. Но соперник может защитить пешку: нападение ещё не означает выигрыш.' },
+      { title: 'Сначала — замысел соперника', text: 'После каждого ответа спроси себя: что изменилось? На что напали? Что осталось без защиты? Если угрозы нет или она уже отражена, продолжай свой план.', question: 'После 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 что атакует последний ход чёрных?', answers: ['Слона c4', 'Пешку e4', 'Ладью h1'], correct: 1, why: 'Конь f6 атакует e4. Спокойный ответ d3 защищает пешку и открывает дорогу слону c1. Это один из хороших планов, а не единственный допустимый ход.' }
+    ];
+    function home() {
+      const panel = frame('С нуля — к уверенному дебюту');
+      app.querySelector('.back-btn').onclick = exit; window.TG.setBack(exit);
+      const count = Object.keys(record.completed).length;
+      panel.innerHTML = `<div class="card-block"><div class="eyebrow">Правила уже знакомы · играем за белых</div><p class="lead">Учимся понимать позицию. Два коротких шага и итальянская партия с разными ответами соперника.</p><p>Понятия: ${record.concepts.length}/2 · продолжения: ${count}/${data.lines.length}</p></div>`;
+      concepts.forEach((c, i) => panel.append(button(`${record.concepts.includes(i) ? '✓' : i + 1 + '.'} ${c.title}`, () => concept(i))));
+      panel.append(button('3. Итальянская партия · практика на доске', () => lesson(), true));
+      const card = document.createElement('div'); card.className = 'card-block';
+      card.innerHTML = '<h3>Что будет в уроке</h3><p>Соперник выбирает между …Bc5, …Nf6 и …d6. После …Bc5 можно сыграть d3 или сначала рокировать. Непройденные ответы появляются в первую очередь.</p><p class="muted">Это учебный репертуар: ход вне урока не считается автоматически плохим. Все четыре продолжения доступны без блокировок.</p>';
+      panel.append(card);
+      data.lines.forEach(line => panel.append(button(`${record.completed[line.id] ? '✓' : '○'} ${line.name}`, () => lesson(line.id))));
+    }
+    function concept(i) {
+      const c = concepts[i], panel = frame(c.title);
+      panel.innerHTML = `<div class="card-block"><p>${c.text}</p></div><div class="card-block"><h3>${c.question}</h3></div>`;
+      const feedback = document.createElement('p'); feedback.setAttribute('role', 'status');
+      c.answers.forEach((a, n) => panel.append(button(a, () => {
+        feedback.textContent = n === c.correct ? 'Верно. ' + c.why : 'Попробуй ещё раз. ' + (i === 0 ? 'Проверь, на какое поле нападает конь f3.' : 'Проследи ходы коня с поля f6.');
+        if (n === c.correct) {
+          if (!record.concepts.includes(i)) { record.concepts.push(i); persist(); }
+          if (!panel.querySelector('[data-continue]')) {
+            const next = button(i === 0 ? 'Следующий шаг' : 'К доске', () => i === 0 ? concept(1) : lesson(), true);
+            next.dataset.continue = 'true'; panel.append(next);
+          }
+        }
+      })));
+      panel.append(feedback);
+    }
+    function lesson(preferred) {
+      const panel = frame('Итальянская партия');
+      const game = new window.ChessGame(); let node = data.tree, selected = null, targets = [], pending = false, hint = null, assisted = false;
+      const boardEl = document.createElement('div'); boardEl.className = 'course-board';
+      const info = document.createElement('div'); info.className = 'card-block'; info.setAttribute('aria-live', 'polite');
+      const actions = document.createElement('div');
+      panel.append(boardEl, info, actions);
+      const board = new window.Board(boardEl, { onSquare: click });
+      function draw() {
+        const history = game.history({ verbose: true });
+        board.render(game, { selected, targets, hint, lastMove: history[history.length - 1] });
+      }
+      function advance(san) {
+        const child = node.children[san];
+        if (!child || !game.move(san)) return;
+        node = child; selected = null; targets = []; hint = null; pending = true;
+        draw();
+        info.innerHTML = `<div class="eyebrow">${game.turn() === 'b' ? 'Твой ход' : 'Ответ соперника'} · ${Math.ceil(node.path.length / 2)}</div><div class="move-title"></div><p></p>`;
+        info.querySelector('.move-title').textContent = san;
+        info.querySelector('p').textContent = node.text;
+        actions.replaceChildren(button(node.result ? 'Итоги и дальнейший план' : 'Дальше', turn, true));
+      }
+      function turn() {
+        pending = false; actions.replaceChildren();
+        if (node.result) {
+          const r = node.result;
+          record.completed[r.id] = { assisted, runs: ((record.completed[r.id] || {}).runs || 0) + 1 }; persist();
+          info.innerHTML = '<h3>Продолжение пройдено</h3><p></p><p class="muted"></p>';
+          info.querySelector('p').textContent = r.plan;
+          info.querySelector('.muted').textContent = assisted ? 'Ты пользовался подсказками. Повтори вариант, чтобы попробовать самостоятельно.' : 'Ты нашёл все учебные ходы самостоятельно. Закрепи их против другого ответа.';
+          actions.append(button('Другой ответ соперника', () => lesson(), true), button('Повторить этот вариант', () => lesson(r.id)), button('К маршруту', home));
+          return;
+        }
+        if (game.turn() === 'b') {
+          const candidates = data.lines.filter(l => node.path.every((s, i) => l.moves[i][0] === s));
+          const chosen = candidates.find(l => l.id === preferred) || candidates.find(l => !record.completed[l.id]) || candidates[Math.floor(Math.random() * candidates.length)];
+          advance(chosen.moves[node.path.length][0]); return;
+        }
+        info.innerHTML = '<h3>Твой ход</h3><p>Проверь угрозы соперника, затем выбери ход. Нажми фигуру и поле назначения.</p>';
+        if (preferred) {
+          const line = data.lines.find(l => l.id === preferred);
+          if (Object.keys(node.children).length > 1) info.querySelector('p').textContent += ' В выбранном варианте тренируем порядок: ' + line.moves[node.path.length][0] + '.';
+        }
+        actions.append(button('Подсказка: идея хода', () => {
+          assisted = true;
+          const child = target(); info.querySelector('p').textContent = child.hint;
+          const move = game.moves({ verbose: true }).find(m => window.ChessGame.strip(m.san) === window.ChessGame.strip(child.san));
+          hint = move.from; draw();
+        }), button('Показать ход с объяснением', () => { assisted = true; advance(target().san); }));
+      }
+      function target() {
+        const line = data.lines.find(l => l.id === preferred && node.path.every((s, i) => l.moves[i][0] === s));
+        return line ? node.children[line.moves[node.path.length][0]] : Object.values(node.children)[0];
+      }
+      function click(sq) {
+        if (pending || node.result || game.turn() !== 'w') return;
+        if (selected && targets.includes(sq)) {
+          const move = game.move({ from: selected, to: sq, promotion: 'q' }); game.undo();
+          const san = Object.keys(node.children).find(s => window.ChessGame.strip(s) === window.ChessGame.strip(move.san));
+          if (san) { advance(san); return; }
+          selected = null; targets = []; draw();
+          info.querySelector('p').textContent = 'Ход ' + move.san + ' легален, но не разобран в этом уроке. Это не оценка его силы. Попробуй учебный план или открой подсказку.';
+          return;
+        }
+        const p = game.get(sq); selected = p && p.color === 'w' ? sq : null;
+        targets = selected ? game.moves({ square: selected, verbose: true }).map(m => m.to) : []; draw();
+      }
+      draw(); turn();
+    }
+    home();
+  };
+})();
+
+</script>
+  <script>
+/* Главная логика приложения: список дебютов → изучение по шагам → тренировка. */
+(function () {
+  'use strict';
+
+  const OPENINGS = window.OPENINGS;
+  const strip = window.ChessGame.strip;
+  const VERDICT = {
+    best: { label: 'Лучший', order: 0 },
+    good: { label: 'Хороший', order: 1 },
+    ok: { label: 'Играбельный', order: 2 },
+    dubious: { label: 'Сомнительный', order: 3 },
+    bad: { label: 'Ошибка', order: 4 }
+  };
+  const app = document.getElementById('app');
+  let progress = {};
+  let board = null;
+  let S = { screen: 'list', filter: 'all' };
+  let timer = null;
+
+  // ───────── helpers ─────────
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const moveNo = (ply) => Math.floor(ply / 2) + 1;
+  const label = (ply, san) => (ply % 2 === 0 ? `${moveNo(ply)}. ${san}` : `${moveNo(ply)}… ${san}`);
+  const who = (ply) => (ply % 2 === 0 ? 'Белые' : 'Чёрные');
+  const sideName = (s) => (s === 'white' ? 'За белых' : 'За чёрных');
+  const byId = (id) => OPENINGS.find((o) => o.id === id);
+
+  function gameAt(op, ply) {
+    const g = new window.ChessGame();
+    for (let i = 0; i < ply; i++) g.move(op.moves[i].san);
+    return g;
+  }
+  function lastMove(g) {
+    const h = g.history({ verbose: true });
+    return h.length ? { from: h[h.length - 1].from, to: h[h.length - 1].to } : null;
+  }
+  function checkSquare(g) {
+    if (!g.inCheck()) return null;
+    const b = g.board();
+    for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
+      const p = b[r][f];
+      if (p && p.type === 'k' && p.color === g.turn()) return 'abcdefgh'[f] + (8 - r);
+    }
+    return null;
+  }
+  function squaresOf(g, san) {
+    const m = g.move(san);
+    if (!m) return null;
+    g.undo();
+    return { from: m.from, to: m.to };
+  }
+  function boardOpts(g, extra) {
+    return Object.assign({ lastMove: lastMove(g), check: checkSquare(g) }, extra || {});
+  }
+  function saveProgress(id, patch) {
+    progress[id] = Object.assign({}, progress[id] || {}, patch);
+    window.ProgressStore.save(progress);
+  }
+  function clearTimer() { if (timer) { clearTimeout(timer); timer = null; } }
+
+  function setBack(handler) {
+    const native = window.TG.setBack(handler);
+    const btn = document.querySelector('.back-btn');
+    if (btn) btn.hidden = native || !handler;
+  }
+
+  // ───────── СПИСОК ─────────
+  function showList() {
+    clearTimer();
+    S = { screen: 'list', filter: S.filter || 'all' };
+    setBack(null);
+    const list = OPENINGS.filter((o) => S.filter === 'all' || o.side === S.filter);
+    const groups = {};
+    list.forEach((o) => (groups[o.category] = groups[o.category] || []).push(o));
+    const name = window.TG.userName();
+
+    app.innerHTML = `
+      <header class="hero">
+        <div class="hero-icon">♞</div>
+        <h1>${name ? esc(name) + ', выберите дебют' : 'Изучение дебютов'}</h1>
+        <p>Я покажу каждый ход на доске, объясню его идею и разберу, чем хуже другие варианты.</p>
+      </header>
+      <button class="card course-entry" data-course><div class="card-main"><div class="eyebrow">Твой учебный маршрут</div><div class="card-title">С нуля — к уверенному дебюту</div><div class="card-sub">Правила уже знаешь? Учись выбирать ходы и отвечать сопернику.</div></div><span class="chev">›</span></button>
+      <div class="chips" role="tablist">
+        ${[['all', 'Все'], ['white', 'За белых'], ['black', 'За чёрных']].map(([k, t]) =>
+          `<button class="chip ${S.filter === k ? 'on' : ''}" data-filter="${k}">${t}</button>`).join('')}
+      </div>
+      ${Object.entries(groups).map(([cat, ops]) => `
+        <section class="group">
+          <h2>${esc(cat)}</h2>
+          ${ops.map(cardHTML).join('')}
+        </section>`).join('')}
+      <footer class="foot">Ходы проверены движком правил · ${OPENINGS.length} дебютов</footer>`;
+
+    app.querySelector('[data-course]').onclick = showCourse;
+    app.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
+      S.filter = b.dataset.filter; window.TG.haptic('select'); showList();
+    }));
+    app.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => {
+      window.TG.haptic('light'); showStudy(b.dataset.open);
+    }));
+    window.scrollTo(0, 0);
+  }
+
+  function showCourse() {
+    clearTimer();
+    S = { screen: 'course', filter: S.filter };
+    window.openCourse({ app, progress, save: () => window.ProgressStore.save(progress), exit: showList });
+  }
+
+  function cardHTML(o) {
+    const p = progress[o.id] || {};
+    const status = p.bestScore != null
+      ? `<span class="badge score">${p.bestScore}%</span>`
+      : p.studied ? '<span class="badge done">изучен</span>' : '';
+    return `
+      <button class="card" data-open="${o.id}">
+        <div class="card-main">
+          <div class="card-title">${esc(o.name)}</div>
+          <div class="card-sub">${esc(o.variation)}</div>
+          <div class="card-meta">
+            <span class="tag side-${o.side}">${sideName(o.side)}</span>
+            <span class="tag">${esc(o.level)}</span>
+            <span class="tag mono">${esc(o.eco)}</span>
+          </div>
+        </div>
+        <div class="card-right">${status}<span class="chev">›</span></div>
+      </button>`;
+  }
+
+  // ───────── ОБЩИЙ КАРКАС ЭКРАНА ДЕБЮТА ─────────
+  function shell(op, mode) {
+    app.innerHTML = `
+      <div class="topbar">
+        <button class="back-btn" aria-label="Назад">‹</button>
+        <div class="topbar-title">
+          <div class="t1">${esc(op.name)}</div>
+          <div class="t2">${esc(op.variation)}</div>
+        </div>
+      </div>
+      <div class="seg">
+        <button class="${mode === 'study' ? 'on' : ''}" data-mode="study">Изучение</button>
+        <button class="${mode === 'train' ? 'on' : ''}" data-mode="train">Тренировка</button>
+      </div>
+      <div class="board-wrap"><div id="board"></div></div>
+      <div id="controls"></div>
+      <div id="moves" class="moves"></div>
+      <div id="panel" class="panel"></div>`;
+    app.querySelector('.back-btn').addEventListener('click', showList);
+    app.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.mode === mode) return;
+      window.TG.haptic('select');
+      b.dataset.mode === 'study' ? showStudy(op.id) : showTrain(op.id);
+    }));
+    board = new window.Board(document.getElementById('board'), { onSquare: onSquare });
+    setBack(showList);
+    window.scrollTo(0, 0);
+  }
+
+  function onSquare(sq) {
+    if (S.screen === 'train') trainClick(sq);
+  }
+
+  // ───────── ИЗУЧЕНИЕ ─────────
+  function showStudy(id, ply) {
+    clearTimer();
+    const op = byId(id);
+    S = { screen: 'study', filter: S.filter, op, ply: ply || 0, preview: null, orientation: op.side };
+    shell(op, 'study');
+    board.setOrientation(S.orientation);
+    document.getElementById('controls').innerHTML = `
+      <div class="controls">
+        <button data-nav="first" aria-label="В начало">⏮</button>
+        <button data-nav="prev" aria-label="Назад">◀</button>
+        <button data-nav="next" class="primary" aria-label="Вперёд">▶</button>
+        <button data-nav="last" aria-label="В конец">⏭</button>
+        <button data-nav="flip" aria-label="Перевернуть доску">⇅</button>
+      </div>`;
+    document.querySelectorAll('[data-nav]').forEach((b) => b.addEventListener('click', () => nav(b.dataset.nav)));
+    renderStudy();
+  }
+
+  function nav(action) {
+    const n = S.op.moves.length;
+    if (action === 'flip') {
+      S.orientation = S.orientation === 'white' ? 'black' : 'white';
+      board.setOrientation(S.orientation);
+      return renderStudy();
+    }
+    if (S.preview) {
+      const len = S.preview.alt.line.length;
+      if (action === 'next' && S.preview.step < len) S.preview.step++;
+      else if (action === 'prev' && S.preview.step > 0) S.preview.step--;
+      else if (action === 'prev' || action === 'first') S.preview = null;
+      else if (action === 'last') S.preview.step = len;
+      else return;
+      window.TG.haptic('light');
+      return renderStudy();
+    }
+    const before = S.ply;
+    if (action === 'first') S.ply = 0;
+    if (action === 'prev') S.ply = Math.max(0, S.ply - 1);
+    if (action === 'next') S.ply = Math.min(n, S.ply + 1);
+    if (action === 'last') S.ply = n;
+    if (S.ply !== before) window.TG.haptic('light');
+    if (S.ply === n) saveProgress(S.op.id, { studied: true });
+    renderStudy();
+  }
+
+  function renderStudy() {
+    const { op, ply, preview } = S;
+    let g, opts;
+    if (preview) {
+      g = gameAt(op, preview.ply);
+      const sqs = squaresOf(g, preview.alt.san);
+      g.move(preview.alt.san);
+      for (let k = 0; k < preview.step; k++) g.move(preview.alt.line[k]);
+      opts = boardOpts(g, { arrows: preview.step === 0 && sqs ? [{ ...sqs, kind: preview.alt.verdict }] : [] });
+    } else {
+      g = gameAt(op, ply);
+      const arrows = [];
+      opts = boardOpts(g, { arrows });
+    }
+    board.render(g, opts);
+    renderMoveList();
+    document.getElementById('panel').innerHTML = preview ? previewHTML() : studyPanelHTML();
+    bindPanel();
+  }
+
+  function renderMoveList() {
+    const { op, ply, preview } = S;
+    const el = document.getElementById('moves');
+    let html = '';
+    op.moves.forEach((m, i) => {
+      const cur = !preview && i === ply - 1;
+      const hasAlt = m.alternatives.length ? ' has-alt' : '';
+      html += `<button class="mv${cur ? ' cur' : ''}${i < ply ? ' past' : ''}${hasAlt}" data-ply="${i + 1}">${i % 2 === 0 ? `<b>${moveNo(i)}.</b>` : ''}${esc(m.san)}</button>`;
+    });
+    el.innerHTML = html;
+    el.querySelectorAll('[data-ply]').forEach((b) => b.addEventListener('click', () => {
+      S.preview = null; S.ply = +b.dataset.ply; window.TG.haptic('select');
+      if (S.ply === op.moves.length) saveProgress(op.id, { studied: true });
+      renderStudy();
+    }));
+    const cur = el.querySelector('.cur');
+    if (cur) cur.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+  }
+
+  function altListHTML(alts, plyIdx) {
+    const sorted = alts.map((a, i) => ({ a, i })).sort((x, y) => VERDICT[x.a.verdict].order - VERDICT[y.a.verdict].order);
+    return `<div class="alts">${sorted.map(({ a, i }) => `
+      <button class="alt" data-alt="${i}" data-altply="${plyIdx}">
+        <span class="alt-head"><span class="alt-san">${esc(label(plyIdx, a.san))}</span><span class="verdict v-${a.verdict}">${VERDICT[a.verdict].label}</span></span>
+        <span class="alt-text">${esc(a.comment)}</span>
+        <span class="alt-cta">Показать на доске ›</span>
+      </button>`).join('')}</div>`;
+  }
+
+  function studyPanelHTML() {
+    const { op, ply } = S;
+    const n = op.moves.length;
+    if (ply === 0) {
+      const first = op.moves[0];
+      return `
+        <div class="card-block">
+          <div class="eyebrow">${sideName(op.side)} · ${esc(op.level)} · ${esc(op.eco)}</div>
+          <p class="lead">${esc(op.summary)}</p>
+          <h3>Ключевые идеи</h3>
+          <ul class="ideas">${op.ideas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+          <button class="btn primary wide" data-go="next">Начать: ${esc(label(0, first.san))} ▶</button>
+        </div>`;
+    }
+    const i = ply - 1, m = op.moves[i];
+    const isLearner = (i % 2 === 0) === (op.side === 'white');
+    let html = `
+      <div class="card-block">
+        <div class="eyebrow">Ход ${ply} из ${n} · ${who(i)}${isLearner ? ' · ваш ход в этом дебюте' : ''}</div>
+        <div class="move-title">${esc(label(i, m.san))}</div>
+        <p class="lead">${esc(m.comment)}</p>
+      </div>`;
+    if (m.alternatives.length) {
+      html += `<div class="card-block"><h3>А если сыграть иначе?</h3>${altListHTML(m.alternatives, i)}</div>`;
+    }
+    if (ply === n) {
+      html += `
+        <div class="card-block done-block">
+          <div class="move-title">Дебют пройден 🎉</div>
+          <p>Теперь закрепите его: в режиме тренировки вы сами будете делать ходы за ${op.side === 'white' ? 'белых' : 'чёрных'}.</p>
+          <button class="btn primary wide" data-go="train">Перейти к тренировке</button>
+        </div>`;
+    } else {
+      html += `<button class="btn primary wide" data-go="next">Следующий ход: ${esc(label(ply, op.moves[ply].san))} ▶</button>`;
+    }
+    return html;
+  }
+
+  function previewHTML() {
+    const { op, preview } = S;
+    const a = preview.alt, i = preview.ply;
+    const main = op.moves[i];
+    let lineHTML = '';
+    if (a.line.length) {
+      const parts = a.line.map((s, k) => {
+        const p = i + 1 + k;
+        const txt = p % 2 === 0 ? `${moveNo(p)}. ${s}` : (k === 0 ? `${moveNo(p)}… ${s}` : s);
+        return `<span class="ln${k < preview.step ? ' played' : ''}${k === preview.step - 1 ? ' cur' : ''}">${esc(txt)}</span>`;
+      });
+      lineHTML = `
+        <h3>Возможное продолжение</h3>
+        <div class="line">${parts.join(' ')}</div>
+        <div class="row">
+          <button class="btn" data-pv="prev" ${preview.step === 0 ? 'disabled' : ''}>◀</button>
+          <button class="btn primary grow" data-pv="next" ${preview.step >= a.line.length ? 'disabled' : ''}>${preview.step >= a.line.length ? 'Конец варианта' : 'Показать следующий ход ▶'}</button>
+        </div>`;
+    }
+    return `
+      <div class="card-block preview">
+        <div class="eyebrow">Вариант вместо ${esc(label(i, main.san))}</div>
+        <div class="move-title">${esc(label(i, a.san))} <span class="verdict v-${a.verdict}">${VERDICT[a.verdict].label}</span></div>
+        <p class="lead">${esc(a.comment)}</p>
+        ${lineHTML}
+        <button class="btn wide" data-pv="exit">‹ Вернуться к главной линии</button>
+      </div>`;
+  }
+
+  function bindPanel() {
+    const panel = document.getElementById('panel');
+    panel.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.go === 'next') nav('next');
+      if (b.dataset.go === 'train') showTrain(S.op.id);
+    }));
+    panel.querySelectorAll('[data-alt]').forEach((b) => b.addEventListener('click', () => {
+      const pIdx = +b.dataset.altply;
+      S.preview = { ply: pIdx, alt: S.op.moves[pIdx].alternatives[+b.dataset.alt], step: 0 };
+      const v = S.preview.alt.verdict;
+      window.TG.haptic(v === 'bad' ? 'warning' : 'light');
+      renderStudy();
+      document.querySelector('.board-wrap').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }));
+    panel.querySelectorAll('[data-pv]').forEach((b) => b.addEventListener('click', () => {
+      const a = b.dataset.pv;
+      if (a === 'exit') { S.preview = null; window.TG.haptic('light'); return renderStudy(); }
+      nav(a);
+    }));
+  }
+
+  // ───────── ТРЕНИРОВКА ─────────
+  function showTrain(id) {
+    clearTimer();
+    const op = byId(id);
+    S = {
+      screen: 'train', filter: S.filter, op, ply: 0, learner: op.side === 'white' ? 0 : 1,
+      selected: null, targets: [], attempts: 0, firstTry: 0, total: 0,
+      msg: null, waitingNext: false, done: false, hint: null, flash: null
+    };
+    shell(op, 'train');
+    board.setOrientation(op.side);
+    document.getElementById('controls').innerHTML = '';
+    document.getElementById('moves').innerHTML = '';
+    S.msg = { kind: 'info', html: `<div class="move-title">Тренировка</div><p class="lead">Вы играете ${op.side === 'white' ? 'белыми' : 'чёрными'}. Делайте ходы по теории дебюта — касанием фигуры, затем поля. Ходы соперника я сделаю сам.</p>` };
+    advance();
+  }
+
+  const isLearnerTurn = () => S.ply % 2 === S.learner;
+
+  function advance() {
+    const { op } = S;
+    if (S.ply >= op.moves.length) return finishTrain();
+    if (isLearnerTurn()) {
+      S.attempts = 0; S.hint = null;
+      renderTrain();
+      return;
+    }
+    renderTrain();
+    timer = setTimeout(() => {
+      const i = S.ply, m = op.moves[i];
+      S.ply++;
+      S.flash = null;
+      const youMsg = S.msg && S.msg.kind === 'ok' ? S.msg.html : '';
+      S.msg = { kind: 'opp', html: `${youMsg ? youMsg + '<hr>' : ''}<div class="eyebrow">Соперник</div><div class="move-title">${esc(label(i, m.san))}</div><p>${esc(m.comment)}</p>` };
+      window.TG.haptic('light');
+      advance();
+    }, 650);
+  }
+
+  function renderTrain() {
+    const { op } = S;
+    const g = gameAt(op, S.ply);
+    board.render(g, boardOpts(g, { selected: S.selected, targets: S.targets, hint: S.hint, flash: S.flash }));
+    const total = op.moves.filter((_, i) => i % 2 === S.learner).length;
+    const doneCount = Math.ceil((S.ply - S.learner) / 2);
+    const pct = Math.round((Math.max(0, Math.min(doneCount, total)) / total) * 100);
+    let html = `<div class="progress"><div style="width:${pct}%"></div></div>`;
+    if (S.msg) html += `<div class="card-block msg msg-${S.msg.kind}">${S.msg.html}</div>`;
+    if (S.done) {
+      // кнопки финала уже в msg
+    } else if (S.waitingNext) {
+      html += `<button class="btn primary wide" data-t="next">Дальше ▶</button>`;
+    } else if (isLearnerTurn()) {
+      html += `<div class="prompt">Ваш ход: найдите ${S.ply === 0 ? 'первый ход' : 'продолжение'} по теории</div>
+        <div class="row"><button class="btn grow" data-t="hint">Подсказка</button><button class="btn grow" data-t="show">Показать ход</button></div>`;
+    } else {
+      html += `<div class="prompt muted">Соперник думает…</div>`;
+    }
+    const panel = document.getElementById('panel');
+    panel.innerHTML = html;
+    panel.querySelectorAll('[data-t]').forEach((b) => b.addEventListener('click', () => trainAction(b.dataset.t)));
+  }
+
+  function trainAction(a) {
+    const { op } = S;
+    if (a === 'next') { S.waitingNext = false; return advance(); }
+    if (a === 'again') return showTrain(op.id);
+    if (a === 'study') return showStudy(op.id);
+    if (a === 'list') return showList();
+    const g = gameAt(op, S.ply);
+    const sq = squaresOf(g, op.moves[S.ply].san);
+    if (a === 'hint') {
+      S.hint = sq.from; S.attempts = Math.max(S.attempts, 1);
+      S.selected = null; S.targets = [];
+      window.TG.haptic('light');
+      return renderTrain();
+    }
+    if (a === 'show') {
+      S.attempts = Math.max(S.attempts, 1);
+      return acceptMove(true);
+    }
+  }
+
+  function trainClick(sq) {
+    if (S.done || S.waitingNext || !isLearnerTurn()) return;
+    const g = gameAt(S.op, S.ply);
+    if (S.selected && S.targets.includes(sq)) return tryMove(g, S.selected, sq);
+    const p = g.get(sq);
+    if (p && p.color === g.turn()) {
+      S.selected = sq;
+      S.targets = g.moves({ square: sq, verbose: true }).map((m) => m.to);
+      window.TG.haptic('select');
+    } else { S.selected = null; S.targets = []; }
+    renderTrain();
+  }
+
+  function tryMove(g, from, to) {
+    const { op } = S;
+    const m = g.move({ from, to, promotion: 'q' });
+    S.selected = null; S.targets = [];
+    if (!m) return renderTrain();
+    const main = op.moves[S.ply];
+    if (strip(m.san) === strip(main.san)) return acceptMove(false);
+    S.attempts++;
+    const alt = main.alternatives.find((a) => strip(a.san) === strip(m.san));
+    const lbl = esc(label(S.ply, m.san));
+    S.flash = { sq: to, kind: 'bad' };
+    if (alt) {
+      const playable = alt.verdict === 'best' || alt.verdict === 'good';
+      S.msg = {
+        kind: playable ? 'warn' : 'err',
+        html: `<div class="move-title">${lbl} <span class="verdict v-${alt.verdict}">${VERDICT[alt.verdict].label}</span></div>
+               <p>${esc(alt.comment)}</p>
+               <p class="muted">${playable ? 'Хороший ход, но в изучаемом варианте играют иначе. Найдите основной ход.' : 'Попробуйте найти ход сильнее.'}</p>`
+      };
+      window.TG.haptic(playable ? 'warning' : 'error');
+    } else {
+      S.msg = { kind: 'err', html: `<div class="move-title">${lbl}</div><p>Этот ход не входит в теорию изучаемого варианта. Подумайте о главных принципах: центр, развитие, безопасность короля.</p>` };
+      window.TG.haptic('error');
+    }
+    if (S.attempts >= 2) S.hint = squaresOf(g, main.san).from;
+    renderTrain();
+    setTimeout(() => { if (S.flash) { S.flash = null; if (S.screen === 'train') renderTrain(); } }, 600);
+  }
+
+  function acceptMove(revealed) {
+    const { op } = S;
+    const i = S.ply, m = op.moves[i];
+    S.total++;
+    if (S.attempts === 0 && !revealed) S.firstTry++;
+    S.ply++;
+    S.hint = null; S.selected = null; S.targets = [];
+    const g = gameAt(op, S.ply);
+    const lm = lastMove(g);
+    S.flash = lm ? { sq: lm.to, kind: revealed ? 'info' : 'ok' } : null;
+    S.msg = {
+      kind: 'ok',
+      html: `<div class="eyebrow">${revealed ? 'Правильный ход' : (S.attempts === 0 ? 'Верно с первой попытки!' : 'Верно!')}</div>
+             <div class="move-title">${esc(label(i, m.san))}</div><p>${esc(m.comment)}</p>`
+    };
+    window.TG.haptic(revealed ? 'light' : 'success');
+    S.waitingNext = true;
+    if (S.ply >= op.moves.length) { S.waitingNext = false; return finishTrain(); }
+    renderTrain();
+  }
+
+  function finishTrain() {
+    const { op } = S;
+    clearTimer();
+    S.done = true;
+    const score = S.total ? Math.round((S.firstTry / S.total) * 100) : 0;
+    const prev = progress[op.id] || {};
+    const best = Math.max(prev.bestScore || 0, score);
+    saveProgress(op.id, { bestScore: best, runs: (prev.runs || 0) + 1, studied: true });
+    const verdict = score === 100 ? 'Безупречно! Дебют выучен.' : score >= 70 ? 'Хорошо! Ещё пара повторений — и будет автоматизм.' : 'Стоит ещё раз пройти изучение и повторить.';
+    const last = S.msg && S.msg.html ? S.msg.html + '<hr>' : '';
+    S.msg = {
+      kind: 'done',
+      html: `${last}<div class="move-title">Результат: ${score}%</div>
+        <p>${S.firstTry} из ${S.total} ходов найдено с первой попытки. ${verdict}</p>
+        ${best > score ? `<p class="muted">Лучший результат: ${best}%</p>` : ''}
+        <div class="row"><button class="btn primary grow" data-t="again">Ещё раз</button><button class="btn grow" data-t="study">К изучению</button></div>
+        <button class="btn wide" data-t="list">Другие дебюты</button>`
+    };
+    window.TG.haptic(score >= 70 ? 'success' : 'warning');
+    renderTrain();
+  }
+
+  // ───────── клавиатура (десктоп / Telegram Desktop) ─────────
+  document.addEventListener('keydown', (e) => {
+    if (S.screen !== 'study') return;
+    if (e.key === 'ArrowRight') nav('next');
+    if (e.key === 'ArrowLeft') nav('prev');
+    if (e.key === 'Home') nav('first');
+    if (e.key === 'End') nav('last');
+  });
+
+  // ───────── запуск ─────────
+  window.TG.init();
+  window.ProgressStore.load().then((p) => { progress = p || {}; showCourse(); });
+})();
+
+</script>
+</body>
+</html>
