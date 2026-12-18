@@ -1,5 +1,5 @@
 (function(){
-  const base=new URL(document.querySelector('script[src$="js/analysis.js"]')?'engine/':'../engine/',location.href);
+  const base=new URL(document.querySelector('script[src*="js/analysis.js"]')?'engine/':'../engine/',location.href);
   const file='stockfish-17.1-lite-single-03e3232.js';
   const uci=m=>m.from+m.to+(m.promotion||'');
   const decode=s=>({from:s.slice(0,2),to:s.slice(2,4),promotion:s[4]});
@@ -45,7 +45,7 @@
     if(compare)start();
     function start(){
       cancel();run.disabled=true;body.textContent='Загружаю движок…';
-      let worker,timer,closed=false,rows=[],best=[],special=null;
+      let worker,timer,closed=false,rows=[],complete=[],best=[],special=null;
       cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate();run.disabled=false};
       function fail(){cancel();body.textContent='Не удалось запустить движок. Проверь соединение и повтори на сайте по HTTPS.'}
       try{worker=new Worker(new URL(file,base))}catch{return fail()}
@@ -53,7 +53,7 @@
       const send=s=>worker.postMessage(s);
       const pos='position startpos'+(history.length?' moves '+history.map(uci).join(' '):'');
       function search(move){
-        rows=[];special=move;
+        rows=[];complete=[];special=move;
         body.textContent=move?'Проверяю '+move.san+'…':'Сравниваю продолжения…';
         send('setoption name MultiPV value '+(move?1:3));send(pos);
         send('go movetime '+(move?1200:1800)+(move?' searchmoves '+uci(move):''));
@@ -68,11 +68,16 @@
           const moves=line.trim().split(/\s+/).slice(0,6);
           const m=legal.find(x=>uci(x)===moves[0]);
           if(m)rows[n-1]={m,d,type,v:+v,moves};
+          const count=special?1:Math.min(3,legal.length);
+          if(+n===count && Array.from({length:count},(_,i)=>rows[i]?.d===d).every(Boolean)
+            && new Set(rows.map(r=>r.m.san)).size===count)complete=rows.slice();
         }
         if(!data.startsWith('bestmove'))return;
         const first=data.split(' ')[1];
         if(!rows[0]||special&&first!==uci(special))return fail();
-        if(!special)best=rows.filter((r,i)=>r&&rows.findIndex(x=>x?.moves[0]===r.moves[0])===i);
+        if(complete.length)rows=complete;
+        if(!special)best=rows.filter((r,i)=>r&&rows.findIndex(x=>x?.moves[0]===r.moves[0])===i).sort((a,b)=>value(b)-value(a));
+        function value(r){return r.type==='cp'?r.v:Math.sign(r.v)*100000-r.v}
         if(!special&&compare){
           const pick=legal.find(x=>x.san===compare);
           compare=null;
