@@ -11,6 +11,7 @@
       b.onclick = action; return b;
     };
     function frame(title) {
+      window.stopAnalysis();
       app.innerHTML = '<div class="topbar"><button class="back-btn" aria-label="Назад">‹</button><h1 class="course-title"></h1></div><div class="panel" id="course-panel"></div>';
       app.querySelector('h1').textContent = title;
       app.querySelector('.back-btn').onclick = home;

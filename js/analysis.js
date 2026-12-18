@@ -1,0 +1,125 @@
+(function(){
+  const base=new URL(document.querySelector('script[src$="js/analysis.js"]')?'engine/':'../engine/',location.href);
+  const file='stockfish-17.1-lite-single-03e3232.js';
+  const uci=m=>m.from+m.to+(m.promotion||'');
+  const decode=s=>({from:s.slice(0,2),to:s.slice(2,4),promotion:s[4]});
+  const names={p:'пешку',n:'коня',b:'слона',r:'ладью',q:'ферзя',k:'короля'};
+  let cancel=()=>{};
+  window.stopAnalysis=()=>cancel();
+  function explain(game,m,book){
+    const facts=[];
+    if(m.san.endsWith('#'))return 'Мат. Король под шахом, и легальной защиты нет.';
+    if(book)facts.push(book);
+    if(m.san.startsWith('O-O'))facts.push('Рокировка уводит короля из центра и вводит ладью в игру.');
+    if(m.captured)facts.push('Забираем '+names[m.captured]+(m.flags.includes('e')?' на проходе.':' на '+m.to+'.'));
+    if(m.san.endsWith('+'))facts.push('Шах вынуждает соперника защищать короля.');
+    if(m.promotion)facts.push('Пешка превращается в '+names[m.promotion]+'.');
+    const index=s=>'abcdefgh'.indexOf(s[0])+8*(8-Number(s[1]));
+    const attacked=s=>game.attacked(index(s),m.color);
+    const threats=()=>game.sq.flatMap((piece,i)=>piece&&piece.c!==m.color&&piece.t!=='k'&&game.attacked(i,m.color)?[i]:[]);
+    const before=threats();
+    const old=['d4','e4','d5','e5'].filter(attacked);
+    const check=game.inCheck();
+    if(check)facts.push('Ход устраняет шах.');
+    const was=game.attacked(index(m.from),m.color==='w'?'b':'w');
+    game.move(m.san);
+    const center=['d4','e4','d5','e5'].filter(s=>!old.includes(s)&&attacked(s));
+    if(center.length&&!book)facts.push('Под контроль дополнительно попадает '+center.join(', ')+'.');
+    if(was&&!game.attacked(index(m.to),game.turn()))facts.push('Фигура уходит из-под удара на безопасное поле '+m.to+'.');
+    const fresh=threats().filter(i=>!before.includes(i));
+    if(fresh.length)facts.push('Появляется нападение на '+fresh.map(i=>names[game.sq[i].t]+' '+ 'abcdefgh'[i%8]+(8-(i>>3))).join(', ')+'.');
+    if(!facts.length && ['n','b'].includes(m.piece) && m.from[1]===(m.color==='w'?'1':'8'))facts.push('Лёгкая фигура выходит с первой линии. Проверь, как она участвует в борьбе за центр.');
+    game.undo();
+    return facts.join(' ')||'Сравни продолжения ниже. Обрати внимание, что соперник может взять или атаковать в ответ.';
+  }
+  window.analysisPanel=function(el,p,next,card,btn,compare){
+    const history=p.game.history({verbose:true});
+    const legal=p.game.moves({verbose:true});
+    const box=document.createElement('section');box.className='card-block analysis';el.append(box);
+    if(!legal.length){box.textContent=p.game.inCheck()?'Мат. Партия окончена.':'Пат. Ничья.';return}
+    const body=document.createElement('div');
+    const run=btn('Найти ответ · Stockfish',()=>start(),true);
+    const footer=document.createElement('small');
+    footer.innerHTML='Stockfish 17.1 Lite · 7,3 МБ при первой загрузке · <a target="_blank" rel="noopener" href="https://github.com/nmrugg/stockfish.js/tree/602fd7e1a571a2be71f242942db90483731f2a1f">Исходники</a> · <a target="_blank" rel="noopener" href="'+new URL('Copying.txt',base).href+'">GPLv3</a>';
+    box.append(run,body,footer);
+    if(compare)start();
+    function start(){
+      cancel();run.disabled=true;body.textContent='Загружаю движок…';
+      let worker,timer,closed=false,rows=[],best=[],special=null;
+      cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate();run.disabled=false};
+      function fail(){cancel();body.textContent='Не удалось запустить движок. Проверь соединение и повтори на сайте по HTTPS.'}
+      try{worker=new Worker(new URL(file,base))}catch{return fail()}
+      timer=setTimeout(fail,45000);worker.onerror=fail;
+      const send=s=>worker.postMessage(s);
+      const pos='position startpos'+(history.length?' moves '+history.map(uci).join(' '):'');
+      function search(move){
+        rows=[];special=move;
+        body.textContent=move?'Проверяю '+move.san+'…':'Сравниваю продолжения…';
+        send('setoption name MultiPV value '+(move?1:3));send(pos);
+        send('go movetime '+(move?1200:1800)+(move?' searchmoves '+uci(move):''));
+      }
+      worker.onmessage=({data})=>{
+        if(closed||!box.isConnected)return cancel();
+        if(data==='uciok'){send('setoption name Hash value 16');send('isready');return}
+        if(data==='readyok')return search(null);
+        const match=data.match(/depth (\d+).*?multipv (\d+) score (cp|mate) (-?\d+).*? pv (.+)/);
+        if(match){
+          const [,d,n,type,v,line]=match;
+          const moves=line.trim().split(/\s+/).slice(0,6);
+          const m=legal.find(x=>uci(x)===moves[0]);
+          if(m)rows[n-1]={m,d,type,v:+v,moves};
+        }
+        if(!data.startsWith('bestmove'))return;
+        const first=data.split(' ')[1];
+        if(!rows[0]||special&&first!==uci(special))return fail();
+        if(!special)best=rows.filter((r,i)=>r&&rows.findIndex(x=>x?.moves[0]===r.moves[0])===i);
+        if(!special&&compare){
+          const pick=legal.find(x=>x.san===compare);
+          compare=null;
+          if(pick&&!best.some(r=>r.m.san===pick.san))return search(pick);
+        }
+        const extra=special?rows[0]:null;
+        clearTimeout(timer);run.disabled=false;run.textContent='Пересчитать';
+        body.replaceChildren();
+        const note=document.createElement('p');
+        note.textContent='Оценка за '+(p.game.turn()==='w'?'белых':'чёрных')+'. Плюс — в твою пользу. Близкие оценки могут поменяться при более долгом расчёте.';
+        body.append(note);
+        if(extra&&extra.type==='cp'&&best[0].type==='cp'){
+          const gap=best[0].v-extra.v;
+          const cmp=document.createElement('p');
+          cmp.textContent=Math.abs(gap)<35?'Оценки близки. Сравни, в каком варианте тебе понятнее план.':gap>0?'После '+extra.m.san+' оценка ниже на '+(gap/100).toFixed(2)+'. Посмотри на первый ответ соперника в этом варианте.':'При отдельной проверке оценка оказалась выше. Глубина расчёта может отличаться.';
+          body.append(cmp);
+        }
+        p.render({arrows:[{from:best[0].m.from,to:best[0].m.to,kind:'main'}]});
+        for(const [i,r] of [...best,...(extra?[extra]:[])].entries()){
+          const {m,v,type,moves}=r;
+          const score=type==='mate'?(v>0?'мат за ':'получаем мат за ')+Math.abs(v):(v>0?'+':'')+(v/100).toFixed(2);
+          const node=document.createElement('div');
+          const h=document.createElement('strong');
+          h.textContent=(i===0?'Выбор движка':r===extra?'Твой вариант':'Вариант '+(i+1))+' · '+m.san+'  '+score;
+          const desc=document.createElement('p');
+          const book=card?.answers.find(a=>a.san===m.san)?.why;
+          desc.textContent=explain(p.game,m,book);
+          const pv=[];
+          for(const s of moves){const x=p.game.move(decode(s));if(!x)break;pv.push(x.san)}
+          pv.forEach(()=>p.game.undo());
+          if(pv.length>1){
+            p.game.move(m.san);
+            const reply=p.game.move(pv[1]);
+            p.game.undo();p.game.undo();
+            const effect=reply.san.endsWith('#')?'ставит мат':reply.captured?'забирает '+names[reply.captured]+' на '+reply.to:reply.san.endsWith('+')?'даёт шах':null;
+            if(effect)desc.textContent+=' В расчёте соперник '+effect+' ходом '+reply.san+'.';
+          }
+          const line=document.createElement('p');line.className='sequence';line.textContent=pv.join('  ')+' · глубина '+r.d;
+          node.append(h,desc,line,btn('Сыграть '+m.san,()=>next(m.san)));body.append(node);
+        }
+        const select=document.createElement('select');select.setAttribute('aria-label','Сравнить свой ход');
+        select.add(new Option('Сравнить другой ход…',''));
+        for(const x of legal)if(!best.some(r=>r.m.san===x.san))select.add(new Option(x.san,uci(x)));
+        select.onchange=()=>{if(select.value){run.disabled=true;timer=setTimeout(fail,15000);search(legal.find(x=>uci(x)===select.value))}};
+        if(select.length>1)body.append(select);
+      };
+      send('uci');
+    }
+  };
+})();

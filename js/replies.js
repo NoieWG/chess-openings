@@ -35,9 +35,9 @@
       const queue=[...mix(review),...mix(fresh),...pool.filter(c=>!due(c)&&stats(c)[2]).sort((a,b)=>stats(a)[1]-stats(b)[1])];
       launch.append(btn('Начать серию · 5 позиций',()=>session(queue.slice(0,5)),true));
       if(review.length)launch.append(btn('Повторить трудные',()=>session(review.slice(0,10))));
-      panel.append(btn('Разобрать свои ходы на доске  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
+      panel.append(btn('Репертуар за чёрных · 10 уроков  ›',repertoire),btn('Разбор на доске · Stockfish  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
       const guide=document.createElement('details');guide.className='card-block';
-      guide.innerHTML='<summary>Как тренироваться с рейтинга 750</summary><p><b>1. Перестань отдавать фигуры.</b> Решай пять стартовых позиций в день. Перед ходом проверь, что соперник сможет взять после него.</p><p><b>2. Собери репертуар.</b> Белыми начни с e4 и итальянской партии против e5. Чёрными отвечай на e4 ходом e5, на d4 — d5. В разборе на доске проверь другие ответы.</p><p><b>3. Переноси знания в партии.</b> Играй с контролем 15+10. После партии восстанови первые ходы, найди момент, когда потерял план. Отдельно решай задачи на тактику и практикуй окончания.</p><p>После трёх успешных повторений в разные дни позиция закреплена. Интервалы — 1, 3, 7, 14 и 30 дней. После подсказки или промаха повтори сегодня. Прогресс ответов хранится на этом устройстве.</p>';
+      guide.innerHTML='<summary>Как тренироваться с рейтинга 750</summary><p><b>1. Перестань отдавать фигуры.</b> Решай пять стартовых позиций в день. Перед ходом проверь, что соперник сможет взять после него.</p><p><b>2. Собери репертуар.</b> Белыми начни с e4 и итальянской партии против e5. Чёрными отвечай на e4 ходом c5, на d4 — d5. В разборе на доске проверь другие ответы.</p><p><b>3. Переноси знания в партии.</b> Играй с контролем 15+10. После партии восстанови первые ходы, найди момент, когда потерял план. Отдельно решай задачи на тактику и практикуй окончания.</p><p>После трёх успешных повторений в разные дни позиция закреплена. Интервалы — 1, 3, 7, 14 и 30 дней. После подсказки или промаха повтори сегодня. Прогресс ответов хранится на этом устройстве.</p>';
       panel.append(guide);
     }
     function screen(title,back){
@@ -58,7 +58,16 @@
       function click(sq){
         if(locked)return;
         if(selected && targets.includes(sq)){
-          const m=game.move({from:selected,to:sq,promotion:'q'});game.undo();
+          const from=selected;
+          if(game.get(from).type==='p' && '18'.includes(sq[1])){
+            const choices=document.createElement('div');choices.className='switches';
+            locked=true;
+            for(const [promotion,name] of Object.entries({q:'Ферзь',r:'Ладья',n:'Конь',b:'Слон'})){
+              choices.append(btn(name,()=>{const m=game.move({from,to:sq,promotion});game.undo();choices.remove();locked=false;handler(m.san)}));
+            }
+            box.after(choices);return;
+          }
+          const m=game.move({from,to:sq});game.undo();
           selected=null;targets=[];render();handler(m.san);return;
         }
         selected=game.get(sq)?.color===game.turn() && selected!==sq?sq:null;
@@ -67,7 +76,60 @@
       render();
       return {game,render,lock:()=>locked=true};
     }
-    function explore(path,orientation='white'){
+    function repertoire(){
+      const el=screen('Репертуар за чёрных',home);
+      for(const [name,sub,plan,lines] of blackCourses){
+        const card=document.createElement('section');card.className='card-block analysis';
+        card.innerHTML='<div class="eyebrow">'+sub+'</div><h2>'+name+'</h2><p>'+plan+'</p>';
+        for(const line of lines){
+          let done='';
+          try{done=localStorage.getItem('black:'+line[0])||''}catch{}
+          card.append(btn((done==='solo'?'✓ ':done?'С подсказкой · ':'')+line[0],()=>lesson(name,line)));
+        }
+        card.append(btn('Случайный вариант',()=>lesson(name,lines[Math.floor(Math.random()*lines.length)],true),true));
+        el.append(card);
+      }
+    }
+    function lesson(name,[title,plan,rounds],blind=false){
+      let i=0,assisted=false;
+      const path=[];
+      function round(){
+        const [white,black,idea,why]=rounds[i];
+        path.push(white);
+        const el=screen(name,repertoire);
+        const p=position(el,path,'black',attempt);
+        const info=document.createElement('section');info.className='card-block';
+        const controls=document.createElement('div');controls.className='switches';
+        el.append(info,controls);
+        info.innerHTML='<div class="eyebrow">'+(blind?'Практика':title)+' · '+(i+1)+' / '+rounds.length+'</div><p><b>'+white+'</b> · '+idea+'</p><p>Твой ход за чёрных</p>';
+        const msg=info.lastElementChild;
+        controls.append(btn('Подсказка',()=>{
+          assisted=true;const m=p.game.move(black);p.game.undo();p.render({hint:m.from});
+          msg.textContent='Посмотри на поле '+m.from+'. '+why;
+        }),btn('Показать ход',()=>{assisted=true;attempt(black)}));
+        function attempt(san){
+          if(ChessGame.strip(san)!==ChessGame.strip(black)){
+            assisted=true;msg.textContent=san+' — другой план. Найди ход из этого варианта или проверь свой ход в анализе.';
+            if(!el.querySelector('.compare')){
+              const b=btn('Сравнить со Stockfish',()=>explore(path.slice(),'black',san));b.classList.add('compare');el.append(b);
+            }
+            return;
+          }
+          el.querySelector('.compare')?.remove();p.lock();p.game.move(black);p.render();path.push(black);
+          msg.textContent=black+' · '+why;i++;
+          if(i<rounds.length)controls.replaceChildren(btn('Ответ белых ›',round,true));
+          else{
+            const key='black:'+title;
+            try{if(localStorage.getItem(key)!=='solo')localStorage.setItem(key,assisted?'help':'solo')}catch{}
+            const end=document.createElement('p');end.textContent=title+'. '+plan;info.append(end);
+            controls.replaceChildren(btn('Повторить',()=>lesson(name,[title,plan,rounds])),btn('К урокам',repertoire,true));
+            el.append(btn('Продолжить со Stockfish',()=>explore(path,'black')));
+          }
+        }
+      }
+      round();
+    }
+    function explore(path,orientation='white',compare){
       const el=screen('Разбор на доске',home);
       const c=cards.get(path.join(' '));
       const next=s=>explore([...path,s],orientation);
@@ -75,6 +137,8 @@
       const controls=document.createElement('div'); controls.className='switches';
       controls.append(btn('В начало',()=>explore([],orientation)),btn('Ход назад',()=>explore(path.slice(0,-1),orientation)),btn('Перевернуть',()=>explore(path,orientation==='white'?'black':'white')));
       el.append(controls);
+      analysisPanel(el,p,next,c,btn,compare);
+      if(!p.game.legal().length)return;
       const title=document.createElement('strong');
       title.textContent=(p.game.turn()==='w'?'Ход белых':'Ход чёрных')+' · '+(c?'Ответы из репертуара':'Продолжения в базе нет');
       el.append(title);

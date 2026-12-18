@@ -73,5 +73,14 @@ for (const card of replies.values()) {
   if (card.trap && card.answers.some(a => a.san === card.trap)) fail('Conflicting trap: ' + card.id);
 }
 console.log('✓ Ответы сопернику: ' + (replies.size - 1));
+for(const [name,,,lines] of require('../data/black')){
+  for(const [title,plan,rounds] of lines){
+    const game = new ChessGame();
+    for(const [white,black,idea,why] of rounds){
+      if(!plan || !idea || !why || game.move(white)?.san!==white || game.move(black)?.san!==black) fail(name+' '+title+' '+white+' '+black);
+    }
+  }
+  console.log('✓ '+name+': '+lines.length+' уроков');
+}
 if (errors) { console.error(`\n${errors} ошибок`); process.exit(1); }
 console.log('\nВсё легально.');
