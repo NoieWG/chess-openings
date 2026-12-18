@@ -23,8 +23,14 @@
       { title: 'Сначала — замысел соперника', text: 'После каждого ответа спроси себя: что изменилось? На что напали? Что осталось без защиты? Если угрозы нет или она уже отражена, продолжай свой план.', question: 'После 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 что атакует последний ход чёрных?', answers: ['Слона c4', 'Пешку e4', 'Ладью h1'], correct: 1, why: 'Конь f6 атакует e4. Спокойный ответ d3 защищает пешку и открывает дорогу слону c1. Это один из хороших планов, а не единственный допустимый ход.' }
     ];
     function home() {
+      const panel = frame('Шахматный тренер');
+      app.querySelector('.back-btn').hidden = true;
+      window.TG.setBack(null);
+      window.replyHome(panel,home,frame,exit,basics);
+    }
+    function basics() {
       const panel = frame('С нуля — к уверенному дебюту');
-      app.querySelector('.back-btn').onclick = exit; window.TG.setBack(exit);
+      app.querySelector('.back-btn').onclick = home; window.TG.setBack(home);
       const count = Object.keys(record.completed).length;
       panel.innerHTML = `<div class="card-block"><div class="eyebrow">Правила уже знакомы · играем за белых</div><p class="lead">Учимся понимать позицию. Два коротких шага и итальянская партия с разными ответами соперника.</p><p>Понятия: ${record.concepts.length}/2 · продолжения: ${count}/${data.lines.length}</p></div>`;
       concepts.forEach((c, i) => panel.append(button(`${record.concepts.includes(i) ? '✓' : i + 1 + '.'} ${c.title}`, () => concept(i))));
@@ -80,7 +86,7 @@
           info.innerHTML = '<h3>Продолжение пройдено</h3><p></p><p class="muted"></p>';
           info.querySelector('p').textContent = r.plan;
           info.querySelector('.muted').textContent = assisted ? 'Ты пользовался подсказками. Повтори вариант, чтобы попробовать самостоятельно.' : 'Ты нашёл все учебные ходы самостоятельно. Закрепи их против другого ответа.';
-          actions.append(button('Другой ответ соперника', () => lesson(), true), button('Повторить этот вариант', () => lesson(r.id)), button('К маршруту', home));
+          actions.append(button('Другой ответ соперника', () => lesson(), true), button('Повторить этот вариант', () => lesson(r.id)), button('К маршруту', basics));
           return;
         }
         if (game.turn() === 'b') {

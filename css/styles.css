@@ -181,3 +181,19 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
 .course-board { width: 100%; }
 #course-panel > .btn { margin-top: 0; text-align: left; }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.coach {background:linear-gradient(145deg,#153946,#10564e);color:#f6fffa;padding:20px;border-radius:20px;margin-bottom:4px}
+.coach .eyebrow,.coach p,.metrics{color:#c3ded9}
+.coach h2{margin:8px 0;font-size:25px;line-height:1.14}
+.coach p{margin:8px 0 18px}
+.switches,.launch{display:flex;gap:6px}
+.switches .btn,.launch .btn{flex:1;text-align:center;padding:11px 6px;font-size:14px}
+.coach .switches{background:#092b3277;border-radius:13px;margin:8px 0;padding:3px}
+.coach .btn{background:transparent;border-color:transparent;color:inherit}
+.coach [aria-pressed=true]{background:#ffffff2b}
+.launch{flex-direction:column}
+.launch .primary{background:#bcf59d;color:#12382e;font-size:16px;padding:14px}
+.metrics{font-size:13px;margin:16px 0}
+.reply .board{max-width:min(100%,55vh);margin:auto}
+.sequence{font-size:14px;font-weight:600;word-spacing:3px}
+.reply .choice{text-align:left;font-weight:400}
+summary{cursor:pointer;font-weight:600}

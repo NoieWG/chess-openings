@@ -62,5 +62,16 @@ for (const line of course.lines) {
   console.log(`✓ Учебный маршрут: ${line.name}`);
 }
 if (endings.classical !== endings['castle-first']) fail('course: move orders must reach the same position');
+const replies = require('../data/replies')(OPENINGS, course);
+for (const card of replies.values()) {
+  for (const answer of [...card.answers, ...card.other]) {
+    const game = new ChessGame();
+    card.path.forEach(s => { if (!game.move(s)) fail('Invalid position: ' + card.id); });
+    if (game.move(answer.san)?.san !== answer.san) fail('Unreachable answer: ' + card.id + ' ' + answer.san);
+    for (const s of answer.line) if (!game.move(s)) fail('Invalid continuation: ' + card.id + ' ' + s);
+  }
+  if (card.trap && card.answers.some(a => a.san === card.trap)) fail('Conflicting trap: ' + card.id);
+}
+console.log('✓ Ответы сопернику: ' + (replies.size - 1));
 if (errors) { console.error(`\n${errors} ошибок`); process.exit(1); }
 console.log('\nВсё легально.');

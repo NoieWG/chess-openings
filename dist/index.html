@@ -191,6 +191,22 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 12px 0; }
 .course-board { width: 100%; }
 #course-panel > .btn { margin-top: 0; text-align: left; }
 button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.coach {background:linear-gradient(145deg,#153946,#10564e);color:#f6fffa;padding:20px;border-radius:20px;margin-bottom:4px}
+.coach .eyebrow,.coach p,.metrics{color:#c3ded9}
+.coach h2{margin:8px 0;font-size:25px;line-height:1.14}
+.coach p{margin:8px 0 18px}
+.switches,.launch{display:flex;gap:6px}
+.switches .btn,.launch .btn{flex:1;text-align:center;padding:11px 6px;font-size:14px}
+.coach .switches{background:#092b3277;border-radius:13px;margin:8px 0;padding:3px}
+.coach .btn{background:transparent;border-color:transparent;color:inherit}
+.coach [aria-pressed=true]{background:#ffffff2b}
+.launch{flex-direction:column}
+.launch .primary{background:#bcf59d;color:#12382e;font-size:16px;padding:14px}
+.metrics{font-size:13px;margin:16px 0}
+.reply .board{max-width:min(100%,55vh);margin:auto}
+.sequence{font-size:14px;font-weight:600;word-spacing:3px}
+.reply .choice{text-align:left;font-weight:400}
+summary{cursor:pointer;font-weight:600}
 
 </style>
 </head>
@@ -2000,6 +2016,225 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 
 </script>
   <script>
+// Каждая строка задаёт позицию, цель, ответ репертуара и пример продолжения.
+(function(root) {
+const lessons = [
+['e4 e5 Qh5','Ферзь напал на e5 и смотрит на f7. Что уже нуждается в защите?','Nc6','Конь защищает e5. На f7 ферзь пока один, и король может его взять.','Bc4 g6','g6','После Qxe5+ ферзь с шахом забирает пешку и нападает на ладью h8.'],
+['e4 e5 Qh5 Nc6 Bc4','Ферзь и слон вместе атакуют f7. Грозит мат в один ход.','g6','Пешка перекрывает диагональ h5–f7 и нападает на ферзя. Теперь e5 защищена конём.','Qf3 Nf6','Nf6','Конь напал бы на ферзя, но не закрыл бы диагональ. После Qxf7# партия закончена.'],
+['e4 e5 Qh5 Nc6 Bc4 g6 Qf3','Ферзь сменил направление. Где перекрыть линию к f7?','Nf6','Конь встаёт между ферзём и f7. Дальше выведи слона на g7 и рокируй.','Ne2 Bg7','Bg7','Слон пока не мешает Qxf7#. Сначала перекрой линию f.'],
+['e4 e5 Bc4 Nc6 Qf3','Белые нацелили две фигуры на f7. Развейся с защитой.','Nf6','Конь перекрывает линию f и атакует e4. Ферзь на f3 теперь мешает своему коню.','Ne2 Bc5','Bc5','После Qxf7# король не может взять ферзя из-за слона c4.'],
+['e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5','Конь и слон атакуют f7. Как разорвать их связь?','d5','Пешка перекрывает диагональ слона c4 и нападает на него.','exd5 Na5'],
+['e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5','Белая пешка закрыла своего слона. Атакуй слона, пока есть время.','Na5','Конь c6 гонит слона c4 с опасной диагонали. Взятие на d5 конём f6 допускает острое Nxf7.','Bb5+ c6'],
+['e4 e5 Nf3 Nc6 Bc4 Bc5 Ng5','Конь вышел на g5. Какая дальнобойная фигура его видит?','Qxg5','Диагональ d8–g5 свободна. На f6 нет коня, поэтому ферзь просто забирает коня g5.','O-O d6'],
+['e4 e5 Nf3 Nc6 Bc4 Bc5','Чёрный слон давит на f2. Выбери спокойный план.','d3','Король пока защищает f2. Укрепи e4, открой слона c1 и готовь рокировку.','Nf6 O-O','Ng5','Ферзь d8 видит g5 через e7 и f6. После Qxg5 ты останешься без коня.'],
+['e4 e5 Nf3 Nc6 Bc4 Nf6','Конь атакует e4. Как укрепить пешку и открыть слона?','d3','Теперь на Nxe4 можно ответить dxe4. Следующая цель — рокировка.','Bc5 O-O'],
+['e4 e5 Nf3 Nf6','Вместо защиты e5 чёрные атаковали e4. Как упростить выбор?','Nc3','Защити e4 вторым конём. Если чёрные сыграют Nc6, получится дебют четырёх коней.','Nc6 Bb5'],
+['e4 e5 Nf3 d6','Пешка d6 прикрыла e5. Возьми больше пространства.','d4','Вторая пешка атакует e5. После размена конь займёт центр, а слон c1 получит выход.','exd4 Nxd4'],
+['e4 d5','Чёрные сразу атакуют e4. Как вызвать ферзя вперёд?','exd5','Разменяй пешки. Если ферзь возьмёт на d5, развей коня с нападением.','Qxd5 Nc3'],
+['e4 d5 exd5 Qxd5','Ферзь в центре. Выведи фигуру так, чтобы ему пришлось отойти.','Nc3','Конь b1 нападает на ферзя. Пока чёрные отступают, ты успеваешь занять центр.','Qa5 d4'],
+['e4 c5','Пешка c5 контролирует d4. Подготовь вскрытие центра.','Nf3','Конь поддержит d4. После размена на d4 он сможет взять пешку и остаться в центре.','d6 d4'],
+['e4 e6','Чёрные готовят d5. Пока центр свободен, займи его.','d4','Две пешки занимают центр. На d5 можно продвинуть e4 и стеснить чёрных.','d5 e5'],
+['e4 c6','Чёрные готовят d5 при поддержке пешки c6. Займи центр.','d4','Пешка контролирует e5. После d5 защити e4 конём, чтобы взять им в ответ.','d5 Nc3'],
+['e4 Nf6','Конь сразу атаковал e4. Займи пространство с нападением.','e5','Пешка прогоняет коня. Укрепи её ходом d4, затем развивай фигуры.','Nd5 d4'],
+['e4 e5 Nf3','Белые атакуют e5. Защити пешку с развитием.','Nc6','Конь защищает e5 и контролирует d4. Пешка f7 остаётся на месте, прикрывая короля.','Bc4 Bc5','f6','После Nxe5 fxe5 Qh5+ король открыт. Пешка f6 ещё и занимает естественное поле коня.'],
+['e4 e5 Nf3 Nc6 d4','На e5 напали второй раз. Как снять напряжение?','exd4','Разменяй пешки и развей коня с нападением на e4.','Nxd4 Nf6'],
+['e4 e5 Nf3 Nc6 Bb5','Слон атакует защитника e5. Уточни его намерения.','a6','Пешка гонит слона. После Bxc6 dxc6 Nxe5 есть Qd4 с нападением на коня и e4.','Ba4 Nf6'],
+['d4 d5 c4','Белые хотят убрать твою пешку d5 из центра. Как её поддержать?','e6','На cxd5 ответишь exd5. Слон f8 может выйти, но для слона c8 позже понадобится отдельный план.','Nc3 Nf6'],
+['d4 d5 Bf4','Слон уже вышел. Развей коня и подготовь давление на d4.','Nf6','Конь контролирует e4. После e3 ударь пешкой c по центру белых.','e3 c5'],
+['d4 d5 c4 dxc4','Чёрные взяли пешку. Как подготовить возврат материала?','Nf3','Конь мешает чёрным занять e5. Затем e3 откроет слону дорогу к пешке c4.','Nf6 e3'],
+['e4 e5 Nf3 Nc6 Bc4','Слон смотрит на f7. Создай встречное давление на f2.','Bc5','На f7 пока напал только слон. Выводим своего слона и готовим рокировку.','d3 Nf6']
+];
+function build(openings, course) {
+  const cards = new Map();
+  function add(path, san, why, line, title) {
+    const id = path.join(' ');
+    if (!cards.has(id)) cards.set(id,{id,path,title,answers:[],other:[]});
+    const c = cards.get(id);
+    if (!c.answers.some(a=>a.san===san)) c.answers.push({san,why,line});
+    return c;
+  }
+  lessons.forEach(([id,goal,san,why,line,trap,warning])=>{
+    Object.assign(add(id.split(' '),san,why,line.split(' '),'Практикум'),{goal,trap,warning});
+  });
+  function index(moves,title) {
+    const seq = moves.map(m=>m.san);
+    moves.slice(0,12).forEach((m,i)=>{
+      const c=add(seq.slice(0,i),m.san,m.comment,seq.slice(i+1,i+3),title);
+      if(c.title==='Практикум') c.title=title;
+      for(const a of m.alternatives||[]) if(!c.other.some(x=>x.san===a.san)) c.other.push(a);
+    });
+  }
+  course.lines.forEach(l=>index(l.moves.map(([san,comment])=>({san,comment})),'Итальянская партия'));
+  openings.forEach(o=>index(o.moves,o.name));
+  for(const c of cards.values()) {
+    c.other=c.other.filter(a=>!c.answers.some(x=>x.san===a.san) && a.san!==c.trap);
+    c.side=c.path.length%2?'black':'white';
+  }
+  return cards;
+}
+if(typeof module!=='undefined') module.exports=build;
+else root.replyCards=build(root.OPENINGS,root.ChessCourse);
+})(globalThis);
+
+</script>
+  <script>
+(function(){
+  const cards=window.replyCards;
+  const list=[...cards.values()].filter(c=>c.path.length);
+  const good=a=>['good','best'].includes(a.verdict);
+  const notation=seq=>seq.map((s,i)=>i%2?s:(i/2+1)+'. '+s).join(' ');
+  const btn=(title,fn,main=false)=>{
+    const b=document.createElement('button');
+    b.className='btn'+(main?' primary':''); b.textContent=title; b.onclick=fn; return b;
+  };
+  const day=()=>Math.floor(Date.now()/86400000);
+  // Небольшая запись на позицию, отдельно от прогресса каталога.
+  const key=c=>'reply:'+c.id;
+  const stats=c=>{try{return JSON.parse(localStorage.getItem(key(c)))||[0,0,0]}catch{return [0,0,0]}};
+  const due=c=>stats(c)[1]<=day() && stats(c)[2]>0;
+  window.replyHome=function(panel,home,frame,catalog,basics){
+    let filter='all',level='start';
+    function menu(){
+      const pool=list.filter(c=>(filter==='all'||c.side===filter)&&(level==='all'||c.goal));
+      const review=pool.filter(due);
+      const learned=pool.filter(c=>stats(c)[0]>=3).length;
+      panel.innerHTML='<section class="coach"><div class="eyebrow">Дебютная тренировка</div><h2>Найди ответ сопернику</h2><p>Что изменил последний ход? Проверь шахи, взятия и угрозы, затем сделай ход на доске.</p><div class="switches"></div><div class="switches"></div><div class="metrics"></div><div class="launch"></div></section>';
+      const switches=panel.querySelectorAll('.switches');
+      function options(el,items,value,set){
+        for(const [k,t] of items){
+          const b=btn(t,()=>{set(k);menu()});
+          b.setAttribute('aria-pressed',k===value);el.append(b);
+        }
+      }
+      options(switches[0],[['start','Старт · 24'],['all','Все · '+list.length]],level,v=>level=v);
+      options(switches[1],[['all','Оба цвета'],['white','Белые'],['black','Чёрные']],filter,v=>filter=v);
+      panel.querySelector('.metrics').textContent='Закреплено '+learned+' из '+pool.length+'  ·  К повторению '+review.length;
+      const launch=panel.querySelector('.launch');
+      const mix=items=>items.map(c=>[Math.random(),c]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+      const fresh=pool.filter(c=>!stats(c)[2]);
+      const queue=[...mix(review),...mix(fresh),...pool.filter(c=>!due(c)&&stats(c)[2]).sort((a,b)=>stats(a)[1]-stats(b)[1])];
+      launch.append(btn('Начать серию · 5 позиций',()=>session(queue.slice(0,5)),true));
+      if(review.length)launch.append(btn('Повторить трудные',()=>session(review.slice(0,10))));
+      panel.append(btn('Разобрать свои ходы на доске  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
+      const guide=document.createElement('details');guide.className='card-block';
+      guide.innerHTML='<summary>Как тренироваться с рейтинга 750</summary><p><b>1. Перестань отдавать фигуры.</b> Решай пять стартовых позиций в день. Перед ходом проверь, что соперник сможет взять после него.</p><p><b>2. Собери репертуар.</b> Белыми начни с e4 и итальянской партии против e5. Чёрными отвечай на e4 ходом e5, на d4 — d5. В разборе на доске проверь другие ответы.</p><p><b>3. Переноси знания в партии.</b> Играй с контролем 15+10. После партии восстанови первые ходы, найди момент, когда потерял план. Отдельно решай задачи на тактику и практикуй окончания.</p><p>После трёх успешных повторений в разные дни позиция закреплена. Интервалы — 1, 3, 7, 14 и 30 дней. После подсказки или промаха повтори сегодня. Прогресс ответов хранится на этом устройстве.</p>';
+      panel.append(guide);
+    }
+    function screen(title,back){
+      const el=frame(title);
+      el.classList.add('reply');
+      document.querySelector('.back-btn').onclick=back; window.TG.setBack(back);
+      return el;
+    }
+    function position(el,path,side,handler){
+      const game=new ChessGame(); path.forEach(s=>game.move(s));
+      const note=document.createElement('div'); note.className='sequence';note.textContent=notation(path)||'Начальная позиция';
+      const box=document.createElement('div'); el.append(note,box);
+      const board=new Board(box,{onSquare:click});board.setOrientation(side);
+      let selected=null,targets=[],locked=false;
+      function render(extra={}){
+        board.render(game,{lastMove:game.history({verbose:true}).at(-1),selected,targets,...extra});
+      }
+      function click(sq){
+        if(locked)return;
+        if(selected && targets.includes(sq)){
+          const m=game.move({from:selected,to:sq,promotion:'q'});game.undo();
+          selected=null;targets=[];render();handler(m.san);return;
+        }
+        selected=game.get(sq)?.color===game.turn() && selected!==sq?sq:null;
+        targets=selected?game.moves({square:selected,verbose:true}).map(m=>m.to):[];render();
+      }
+      render();
+      return {game,render,lock:()=>locked=true};
+    }
+    function explore(path,orientation='white'){
+      const el=screen('Разбор на доске',home);
+      const c=cards.get(path.join(' '));
+      const next=s=>explore([...path,s],orientation);
+      const p=position(el,path,orientation,next);
+      const controls=document.createElement('div'); controls.className='switches';
+      controls.append(btn('В начало',()=>explore([],orientation)),btn('Ход назад',()=>explore(path.slice(0,-1),orientation)),btn('Перевернуть',()=>explore(path,orientation==='white'?'black':'white')));
+      el.append(controls);
+      const title=document.createElement('strong');
+      title.textContent=(p.game.turn()==='w'?'Ход белых':'Ход чёрных')+' · '+(c?'Ответы из репертуара':'Продолжения в базе нет');
+      el.append(title);
+      const branches=list.filter(x=>x.path.length===path.length+1 && path.every((s,i)=>s===x.path[i]) &&
+        !c?.answers.some(a=>a.san===x.path.at(-1)) && !c?.other.some(a=>good(a)&&a.san===x.path.at(-1)));
+      for(const x of branches)el.append(btn('Разобрать ответ на '+x.path.at(-1),()=>next(x.path.at(-1))));
+      if(!c){title.textContent+='. Вернись на ход назад или продолжи самостоятельно.';return}
+      if(path.length) el.append(btn('Проверить себя в этой позиции',()=>session([c],()=>explore(path,orientation)),true));
+      for(const a of [...c.answers,...c.other.filter(good)]){
+        const b=btn(a.san+'  ·  '+(a.why||a.comment),()=>next(a.san));b.classList.add('choice');el.append(b);
+      }
+    }
+    function session(queue,back=home){
+      let i=0,score=0;const missed=[];
+      function task(){
+        if(i===queue.length){
+          const el=screen('Итоги серии',back);
+          el.innerHTML='<div class="card-block"><div class="eyebrow">С первой попытки без подсказок</div><h2>'+score+' из '+queue.length+'</h2><p>Вспомни, что угрожал сделать соперник и как твой ход изменил позицию.</p></div>';
+          if(missed.length)el.append(btn('Повторить трудные · '+missed.length,()=>session(missed,back),true));
+          el.append(btn('Завершить',back));return;
+        }
+        const c=queue[i],el=screen((c.side==='white'?'За белых':'За чёрных')+' · '+(i+1)+' / '+queue.length,back);
+        let helped=false;
+        const p=position(el,c.path,c.side,play);
+        const info=document.createElement('section');info.className='card-block';info.setAttribute('aria-live','polite');
+        const actions=document.createElement('div');actions.className='switches';el.append(info,actions);
+        function message(t,desc){info.replaceChildren();const h=document.createElement('strong');h.textContent=t;const d=document.createElement('p');d.textContent=desc;info.append(h,d)}
+        message('Соперник сыграл '+c.path.at(-1),'Найди продолжение на доске. Подойдёт любой хороший ответ из базы.');
+        function retry(){
+          if(helped)return; helped=true; const st=stats(c);
+          save([0,day(),st[2]+1]);
+        }
+        function save(st){try{localStorage.setItem(key(c),JSON.stringify(st))}catch{el.append('Не удалось сохранить результат на устройстве.')}}
+        actions.append(btn('Подсказка',()=>{
+          retry();const m=p.game.move(c.answers[0].san);p.game.undo();p.render({hint:m.from});
+          message('Идея хода',c.goal||'Обрати внимание на фигуру на '+m.from+'. '+c.answers[0].why);
+        }),btn('Показать ответ',()=>{retry();finish(c.answers[0],true)}));
+        function play(san){
+          const a=c.answers.find(x=>x.san===san),alt=c.other.find(x=>x.san===san);
+          if(a)return finish(a);
+          if(alt&&good(alt))return finish({san,why:alt.comment,line:alt.line});
+          retry();
+          message(san+' · попробуй ещё',san===c.trap?c.warning:alt?.comment||'Такой ход не оценён в базе. '+(c.goal||'Попробуй найти план из репертуара.'));
+        }
+        function finish(a,shown=false){
+          p.lock();p.game.move(a.san);p.render();
+          if(helped)missed.push(c);
+          else {
+            score++;
+            const [n,d,r]=stats(c);
+            if(d<=day())save([Math.min(n+1,5),day()+[1,3,7,14,30][Math.min(n,4)],r+1]);
+          }
+          message((shown?'Разбор':helped?'Нашёл ответ':'Верно')+' · '+a.san,a.why);
+          const extra=document.createElement('details');extra.className='card-block';
+          extra.innerHTML='<summary>Сравнить ответы</summary>';
+          for(const x of [...c.answers,...c.other.filter(good)]){
+            const row=document.createElement('p');row.textContent=x.san+' — '+(x.why||x.comment);extra.append(row);
+          }
+          if(c.trap){const row=document.createElement('p');row.textContent='Ловушка · '+c.trap+'. '+c.warning;extra.append(row)}
+          el.append(extra);
+          actions.replaceChildren();
+          let step=0;
+          if(a.line.length){
+            const example=btn('Продолжение ›',()=>{
+              p.game.move(a.line[step++]);p.render();
+              message('Пример · '+a.line.slice(0,step).join(' '),step%2?'Ответ соперника':'Твой следующий ход');
+              if(step===a.line.length)example.disabled=true;
+            });actions.append(example);
+          }
+          actions.append(btn(i+1===queue.length?'Итоги':'Дальше',()=>{i++;task()},true));
+        }
+      }
+      task();
+    }
+    menu();
+  };
+})();
+
+</script>
+  <script>
 /* Маршрут использует общее хранилище, но отдельное пространство прогресса. */
 (function () {
   'use strict';
@@ -2025,8 +2260,14 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
       { title: 'Сначала — замысел соперника', text: 'После каждого ответа спроси себя: что изменилось? На что напали? Что осталось без защиты? Если угрозы нет или она уже отражена, продолжай свой план.', question: 'После 1.e4 e5 2.Nf3 Nc6 3.Bc4 Nf6 что атакует последний ход чёрных?', answers: ['Слона c4', 'Пешку e4', 'Ладью h1'], correct: 1, why: 'Конь f6 атакует e4. Спокойный ответ d3 защищает пешку и открывает дорогу слону c1. Это один из хороших планов, а не единственный допустимый ход.' }
     ];
     function home() {
+      const panel = frame('Шахматный тренер');
+      app.querySelector('.back-btn').hidden = true;
+      window.TG.setBack(null);
+      window.replyHome(panel,home,frame,exit,basics);
+    }
+    function basics() {
       const panel = frame('С нуля — к уверенному дебюту');
-      app.querySelector('.back-btn').onclick = exit; window.TG.setBack(exit);
+      app.querySelector('.back-btn').onclick = home; window.TG.setBack(home);
       const count = Object.keys(record.completed).length;
       panel.innerHTML = `<div class="card-block"><div class="eyebrow">Правила уже знакомы · играем за белых</div><p class="lead">Учимся понимать позицию. Два коротких шага и итальянская партия с разными ответами соперника.</p><p>Понятия: ${record.concepts.length}/2 · продолжения: ${count}/${data.lines.length}</p></div>`;
       concepts.forEach((c, i) => panel.append(button(`${record.concepts.includes(i) ? '✓' : i + 1 + '.'} ${c.title}`, () => concept(i))));
@@ -2082,7 +2323,7 @@ button:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
           info.innerHTML = '<h3>Продолжение пройдено</h3><p></p><p class="muted"></p>';
           info.querySelector('p').textContent = r.plan;
           info.querySelector('.muted').textContent = assisted ? 'Ты пользовался подсказками. Повтори вариант, чтобы попробовать самостоятельно.' : 'Ты нашёл все учебные ходы самостоятельно. Закрепи их против другого ответа.';
-          actions.append(button('Другой ответ соперника', () => lesson(), true), button('Повторить этот вариант', () => lesson(r.id)), button('К маршруту', home));
+          actions.append(button('Другой ответ соперника', () => lesson(), true), button('Повторить этот вариант', () => lesson(r.id)), button('К маршруту', basics));
           return;
         }
         if (game.turn() === 'b') {

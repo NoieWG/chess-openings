@@ -1,0 +1,154 @@
+(function(){
+  const cards=window.replyCards;
+  const list=[...cards.values()].filter(c=>c.path.length);
+  const good=a=>['good','best'].includes(a.verdict);
+  const notation=seq=>seq.map((s,i)=>i%2?s:(i/2+1)+'. '+s).join(' ');
+  const btn=(title,fn,main=false)=>{
+    const b=document.createElement('button');
+    b.className='btn'+(main?' primary':''); b.textContent=title; b.onclick=fn; return b;
+  };
+  const day=()=>Math.floor(Date.now()/86400000);
+  // Небольшая запись на позицию, отдельно от прогресса каталога.
+  const key=c=>'reply:'+c.id;
+  const stats=c=>{try{return JSON.parse(localStorage.getItem(key(c)))||[0,0,0]}catch{return [0,0,0]}};
+  const due=c=>stats(c)[1]<=day() && stats(c)[2]>0;
+  window.replyHome=function(panel,home,frame,catalog,basics){
+    let filter='all',level='start';
+    function menu(){
+      const pool=list.filter(c=>(filter==='all'||c.side===filter)&&(level==='all'||c.goal));
+      const review=pool.filter(due);
+      const learned=pool.filter(c=>stats(c)[0]>=3).length;
+      panel.innerHTML='<section class="coach"><div class="eyebrow">Дебютная тренировка</div><h2>Найди ответ сопернику</h2><p>Что изменил последний ход? Проверь шахи, взятия и угрозы, затем сделай ход на доске.</p><div class="switches"></div><div class="switches"></div><div class="metrics"></div><div class="launch"></div></section>';
+      const switches=panel.querySelectorAll('.switches');
+      function options(el,items,value,set){
+        for(const [k,t] of items){
+          const b=btn(t,()=>{set(k);menu()});
+          b.setAttribute('aria-pressed',k===value);el.append(b);
+        }
+      }
+      options(switches[0],[['start','Старт · 24'],['all','Все · '+list.length]],level,v=>level=v);
+      options(switches[1],[['all','Оба цвета'],['white','Белые'],['black','Чёрные']],filter,v=>filter=v);
+      panel.querySelector('.metrics').textContent='Закреплено '+learned+' из '+pool.length+'  ·  К повторению '+review.length;
+      const launch=panel.querySelector('.launch');
+      const mix=items=>items.map(c=>[Math.random(),c]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
+      const fresh=pool.filter(c=>!stats(c)[2]);
+      const queue=[...mix(review),...mix(fresh),...pool.filter(c=>!due(c)&&stats(c)[2]).sort((a,b)=>stats(a)[1]-stats(b)[1])];
+      launch.append(btn('Начать серию · 5 позиций',()=>session(queue.slice(0,5)),true));
+      if(review.length)launch.append(btn('Повторить трудные',()=>session(review.slice(0,10))));
+      panel.append(btn('Разобрать свои ходы на доске  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
+      const guide=document.createElement('details');guide.className='card-block';
+      guide.innerHTML='<summary>Как тренироваться с рейтинга 750</summary><p><b>1. Перестань отдавать фигуры.</b> Решай пять стартовых позиций в день. Перед ходом проверь, что соперник сможет взять после него.</p><p><b>2. Собери репертуар.</b> Белыми начни с e4 и итальянской партии против e5. Чёрными отвечай на e4 ходом e5, на d4 — d5. В разборе на доске проверь другие ответы.</p><p><b>3. Переноси знания в партии.</b> Играй с контролем 15+10. После партии восстанови первые ходы, найди момент, когда потерял план. Отдельно решай задачи на тактику и практикуй окончания.</p><p>После трёх успешных повторений в разные дни позиция закреплена. Интервалы — 1, 3, 7, 14 и 30 дней. После подсказки или промаха повтори сегодня. Прогресс ответов хранится на этом устройстве.</p>';
+      panel.append(guide);
+    }
+    function screen(title,back){
+      const el=frame(title);
+      el.classList.add('reply');
+      document.querySelector('.back-btn').onclick=back; window.TG.setBack(back);
+      return el;
+    }
+    function position(el,path,side,handler){
+      const game=new ChessGame(); path.forEach(s=>game.move(s));
+      const note=document.createElement('div'); note.className='sequence';note.textContent=notation(path)||'Начальная позиция';
+      const box=document.createElement('div'); el.append(note,box);
+      const board=new Board(box,{onSquare:click});board.setOrientation(side);
+      let selected=null,targets=[],locked=false;
+      function render(extra={}){
+        board.render(game,{lastMove:game.history({verbose:true}).at(-1),selected,targets,...extra});
+      }
+      function click(sq){
+        if(locked)return;
+        if(selected && targets.includes(sq)){
+          const m=game.move({from:selected,to:sq,promotion:'q'});game.undo();
+          selected=null;targets=[];render();handler(m.san);return;
+        }
+        selected=game.get(sq)?.color===game.turn() && selected!==sq?sq:null;
+        targets=selected?game.moves({square:selected,verbose:true}).map(m=>m.to):[];render();
+      }
+      render();
+      return {game,render,lock:()=>locked=true};
+    }
+    function explore(path,orientation='white'){
+      const el=screen('Разбор на доске',home);
+      const c=cards.get(path.join(' '));
+      const next=s=>explore([...path,s],orientation);
+      const p=position(el,path,orientation,next);
+      const controls=document.createElement('div'); controls.className='switches';
+      controls.append(btn('В начало',()=>explore([],orientation)),btn('Ход назад',()=>explore(path.slice(0,-1),orientation)),btn('Перевернуть',()=>explore(path,orientation==='white'?'black':'white')));
+      el.append(controls);
+      const title=document.createElement('strong');
+      title.textContent=(p.game.turn()==='w'?'Ход белых':'Ход чёрных')+' · '+(c?'Ответы из репертуара':'Продолжения в базе нет');
+      el.append(title);
+      const branches=list.filter(x=>x.path.length===path.length+1 && path.every((s,i)=>s===x.path[i]) &&
+        !c?.answers.some(a=>a.san===x.path.at(-1)) && !c?.other.some(a=>good(a)&&a.san===x.path.at(-1)));
+      for(const x of branches)el.append(btn('Разобрать ответ на '+x.path.at(-1),()=>next(x.path.at(-1))));
+      if(!c){title.textContent+='. Вернись на ход назад или продолжи самостоятельно.';return}
+      if(path.length) el.append(btn('Проверить себя в этой позиции',()=>session([c],()=>explore(path,orientation)),true));
+      for(const a of [...c.answers,...c.other.filter(good)]){
+        const b=btn(a.san+'  ·  '+(a.why||a.comment),()=>next(a.san));b.classList.add('choice');el.append(b);
+      }
+    }
+    function session(queue,back=home){
+      let i=0,score=0;const missed=[];
+      function task(){
+        if(i===queue.length){
+          const el=screen('Итоги серии',back);
+          el.innerHTML='<div class="card-block"><div class="eyebrow">С первой попытки без подсказок</div><h2>'+score+' из '+queue.length+'</h2><p>Вспомни, что угрожал сделать соперник и как твой ход изменил позицию.</p></div>';
+          if(missed.length)el.append(btn('Повторить трудные · '+missed.length,()=>session(missed,back),true));
+          el.append(btn('Завершить',back));return;
+        }
+        const c=queue[i],el=screen((c.side==='white'?'За белых':'За чёрных')+' · '+(i+1)+' / '+queue.length,back);
+        let helped=false;
+        const p=position(el,c.path,c.side,play);
+        const info=document.createElement('section');info.className='card-block';info.setAttribute('aria-live','polite');
+        const actions=document.createElement('div');actions.className='switches';el.append(info,actions);
+        function message(t,desc){info.replaceChildren();const h=document.createElement('strong');h.textContent=t;const d=document.createElement('p');d.textContent=desc;info.append(h,d)}
+        message('Соперник сыграл '+c.path.at(-1),'Найди продолжение на доске. Подойдёт любой хороший ответ из базы.');
+        function retry(){
+          if(helped)return; helped=true; const st=stats(c);
+          save([0,day(),st[2]+1]);
+        }
+        function save(st){try{localStorage.setItem(key(c),JSON.stringify(st))}catch{el.append('Не удалось сохранить результат на устройстве.')}}
+        actions.append(btn('Подсказка',()=>{
+          retry();const m=p.game.move(c.answers[0].san);p.game.undo();p.render({hint:m.from});
+          message('Идея хода',c.goal||'Обрати внимание на фигуру на '+m.from+'. '+c.answers[0].why);
+        }),btn('Показать ответ',()=>{retry();finish(c.answers[0],true)}));
+        function play(san){
+          const a=c.answers.find(x=>x.san===san),alt=c.other.find(x=>x.san===san);
+          if(a)return finish(a);
+          if(alt&&good(alt))return finish({san,why:alt.comment,line:alt.line});
+          retry();
+          message(san+' · попробуй ещё',san===c.trap?c.warning:alt?.comment||'Такой ход не оценён в базе. '+(c.goal||'Попробуй найти план из репертуара.'));
+        }
+        function finish(a,shown=false){
+          p.lock();p.game.move(a.san);p.render();
+          if(helped)missed.push(c);
+          else {
+            score++;
+            const [n,d,r]=stats(c);
+            if(d<=day())save([Math.min(n+1,5),day()+[1,3,7,14,30][Math.min(n,4)],r+1]);
+          }
+          message((shown?'Разбор':helped?'Нашёл ответ':'Верно')+' · '+a.san,a.why);
+          const extra=document.createElement('details');extra.className='card-block';
+          extra.innerHTML='<summary>Сравнить ответы</summary>';
+          for(const x of [...c.answers,...c.other.filter(good)]){
+            const row=document.createElement('p');row.textContent=x.san+' — '+(x.why||x.comment);extra.append(row);
+          }
+          if(c.trap){const row=document.createElement('p');row.textContent='Ловушка · '+c.trap+'. '+c.warning;extra.append(row)}
+          el.append(extra);
+          actions.replaceChildren();
+          let step=0;
+          if(a.line.length){
+            const example=btn('Продолжение ›',()=>{
+              p.game.move(a.line[step++]);p.render();
+              message('Пример · '+a.line.slice(0,step).join(' '),step%2?'Ответ соперника':'Твой следующий ход');
+              if(step===a.line.length)example.disabled=true;
+            });actions.append(example);
+          }
+          actions.append(btn(i+1===queue.length?'Итоги':'Дальше',()=>{i++;task()},true));
+        }
+      }
+      task();
+    }
+    menu();
+  };
+})();
