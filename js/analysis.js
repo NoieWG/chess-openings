@@ -11,31 +11,61 @@
     if(m.promotion)text+=', превращается в '+names[m.promotion];
     return text+(m.san.endsWith('#')?' — мат':m.san.endsWith('+')?' — шах':'');
   };
+  // Inputs are relative to the side to move. Keep the white segment on the left.
+  window.positionBalance=(score,turn,mate)=>{
+    if(!Number.isFinite(score))return {text:'Stockfish считает…',width:null};
+    const white=turn==='w'?score:-score;
+    const leader=white>0?'Белые':'Чёрные';
+    if(Math.abs(white)===10000)return {text:leader+' · '+(mate===0?'мат':mate?'мат за '+Math.abs(mate):'форсированный мат'),width:white>0?100:0};
+    const value=(Math.abs(white)/100).toFixed(2).replace('.',',');
+    const text=white===0?'Равенство · 0,00':leader+' +'+value+(Math.abs(white)<30?' · почти равно':'');
+    return {text,width:50+48*Math.tanh(white/450)};
+  };
+  window.evalBar=(el,game)=>{
+    const bar=document.createElement('div');bar.className='eval-bar';el.append(bar);
+    bar.innerHTML='<div class="eval-caption"><span>Белые</span><strong role="status"></strong><span>Чёрные</span></div><div class="eval-track"><div></div></div>';
+    const label=bar.querySelector('strong'),fill=bar.querySelector('.eval-track div');
+    const turn=game.turn(),terminal=!game.legal().length;
+    function update(score,mate){
+      const result=positionBalance(score,turn,mate);
+      label.textContent=result.text;
+      fill.parentNode.hidden=result.width===null;
+      fill.style.width=result.width+'%';
+    }
+    if(terminal){
+      if(game.inCheck())update(-10000,0);
+      else{update(0);label.textContent='Пат · ничья'}
+    }else update();
+    return (score,mate)=>{
+      if(terminal)return;
+      if(score===null){if(fill.parentNode.hidden)label.textContent='Оценка недоступна';return}
+      update(score,mate);
+    };
+  };
   let cancel=()=>{};
   window.stopAnalysis=()=>cancel();
   // Each score is relative to the player about to move.
   window.scanGame=(moves,progress,done,error)=>{
-    cancel();
     let worker,timer,closed=false,row;
     const scores=[],game=new ChessGame(),path=[];
-    cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate()};
+    const cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate()};
     function fail(){if(!closed){cancel();error()}}
     try{worker=new Worker(new URL(file,base))}catch{return fail()}
     const send=s=>worker.postMessage(s);
     function search(){
       clearTimeout(timer);timer=setTimeout(fail,30000);
-      progress(path.length,moves.length);
+      progress(path.length,moves.length,scores);
       if(!game.legal().length)return finish(game.inCheck()?-10000:0);
       row=null;
       send('position startpos'+(path.length?' moves '+path.join(' '):''));
       send('go nodes 9000');
     }
     function finish(last){
-      const changes=scores.map(({score,best},i)=>{
+      const changes=scores.map(({score,best,mate},i)=>{
         const after=-(scores[i+1]?.score??last);
-        return {i,best,score,after,loss:best===moves[i].san?0:score-after};
+        return {i,best,score,mate,after,loss:best===moves[i].san?0:score-after};
       });
-      cancel();done(changes);
+      cancel();done(changes,row?.mate);
     }
     worker.onerror=fail;
     worker.onmessage=({data})=>{
@@ -43,18 +73,18 @@
       if(data==='uciok'){send('isready');return}
       if(data==='readyok')return search();
       const m=data.match(/score (cp|mate) (-?\d+) .*?\bpv (\S+)/);
-      if(m)row={score:m[1]==='mate'?Math.sign(+m[2])*10000:Math.max(-9000,Math.min(9000,+m[2])),move:m[3]};
+      if(m)row={mate:m[1]==='mate'?+m[2]:undefined,score:m[1]==='mate'?Math.sign(+m[2])*10000:Math.max(-9000,Math.min(9000,+m[2])),move:m[3]};
       if(!data.startsWith('bestmove'))return;
       if(!row)return fail();
       if(path.length===moves.length)return finish(row.score);
       const best=game.move(decode(row.move));
       if(!best)return fail();
       game.undo();
-      scores.push({score:row.score,best:best.san});
+      scores.push({score:row.score,mate:row.mate,best:best.san});
       const played=moves[path.length];
       game.move(played.san);path.push(uci(played));search();
     };
-    timer=setTimeout(fail,45000);send('uci');
+    timer=setTimeout(fail,45000);send('uci');return cancel;
   };
   function explain(game,m,book){
     const facts=[];
@@ -82,7 +112,7 @@
     game.undo();
     return facts.join(' ')||'Сравни продолжения ниже. Обрати внимание, что соперник может взять или атаковать в ответ.';
   }
-  window.analysisPanel=function(el,p,next,card,btn,compare){
+  window.analysisPanel=function(el,p,next,card,btn,compare,update,onBest){
     let played=compare;
     const history=p.game.history({verbose:true});
     const legal=p.game.moves({verbose:true});
@@ -93,12 +123,12 @@
     const footer=document.createElement('small');
     footer.innerHTML='Stockfish 17.1 Lite · 7,3 МБ при первой загрузке · <a target="_blank" rel="noopener" href="https://github.com/nmrugg/stockfish.js/tree/602fd7e1a571a2be71f242942db90483731f2a1f">Исходники</a> · <a target="_blank" rel="noopener" href="'+new URL('Copying.txt',base).href+'">GPLv3</a>';
     box.append(run,body,footer);
-    if(compare)start();
+    if(compare||update)start();
     function start(){
       cancel();compare=played;run.disabled=true;body.textContent='Загружаю движок…';
       let worker,timer,closed=false,rows=[],complete=[],best=[],special=null;
       cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate();run.disabled=false};
-      function fail(){cancel();body.textContent='Не удалось запустить движок. Проверь соединение и повтори на сайте по HTTPS.'}
+      function fail(){if(closed)return;cancel();update?.(null);body.textContent='Не удалось запустить движок. Проверь соединение и повтори на сайте по HTTPS.'}
       try{worker=new Worker(new URL(file,base))}catch{return fail()}
       timer=setTimeout(fail,45000);worker.onerror=fail;
       const send=s=>worker.postMessage(s);
@@ -118,6 +148,7 @@
           const [,d,n,type,v,line]=match;
           const moves=line.trim().split(/\s+/).slice(0,6);
           const m=legal.find(x=>uci(x)===moves[0]);
+          if(m&&!special&&+n===1&&+d>=6)update?.(type==='mate'?Math.sign(+v)*10000:+v,type==='mate'?+v:undefined);
           if(m)rows[n-1]={m,d,type,v:+v,moves};
           const count=special?1:Math.min(3,legal.length);
           if(+n===count && Array.from({length:count},(_,i)=>rows[i]?.d===d).every(Boolean)
@@ -128,6 +159,11 @@
         if(!rows[0]||special&&first!==uci(special))return fail();
         if(complete.length)rows=complete;
         if(!special)best=rows.filter((r,i)=>r&&rows.findIndex(x=>x?.moves[0]===r.moves[0])===i).sort((a,b)=>value(b)-value(a));
+        if(!special&&best.length){
+          onBest?.(best[0].m.san);
+          const {type,v}=best[0];
+          update?.(type==='mate'?Math.sign(v)*10000:v,type==='mate'?v:undefined);
+        }
         function value(r){return r.type==='cp'?r.v:Math.sign(r.v)*100000-r.v}
         if(!special&&compare){
           const pick=legal.find(x=>x.san===compare);

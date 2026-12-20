@@ -14,3 +14,9 @@ assert.match(last('a4 h5 a5 h4 a6 h3 axb7 hxg2 bxa8=Q'),/превращаетс�
 assert.throws(()=>parseGame('e4 e5 Bx5'));
 assert.throws(()=>parseGame('[FEN "abc"]\ne4'));
 console.log('PGN and move descriptions passed');
+assert.equal(positionBalance(-145,'b').text,'Белые +1,45');
+assert.equal(positionBalance(145,'b').text,'Чёрные +1,45');
+assert.equal(positionBalance(-145,'b').width,positionBalance(145,'w').width);
+assert.equal(positionBalance(-10000,'w',-1).text,'Чёрные · мат за 1');
+assert.equal(positionBalance(0,'b').width,50);
+assert.equal(positionBalance(undefined,'w').width,null);

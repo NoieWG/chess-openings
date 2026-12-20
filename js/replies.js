@@ -145,15 +145,29 @@
       }
       round();
     }
-    function explore(path,orientation='white',compare,back=home){
+    function explore(path,orientation='white',compare,back=home,future=[],resume=null){
       const el=screen('Разбор на доске',back);
       const c=cards.get(path.join(' '));
-      const next=s=>explore([...path,s],orientation,null,back);
+      const navigate=(seq,rest,side=orientation,pick)=>explore(seq,side,pick,back,rest,resume);
+      const next=s=>navigate([...path,s],s===future[0]?future.slice(1):[]);
+      const dock=document.createElement('div');dock.className='review-dock';el.append(dock);
       const p=position(el,path,orientation,next);
-      const controls=document.createElement('div'); controls.className='switches';
-      controls.append(btn('В начало',()=>explore([],orientation,null,back)),btn('Ход назад',()=>explore(path.slice(0,-1),orientation,null,back)),btn('Перевернуть',()=>explore(path,orientation==='white'?'black':'white',null,back)));
-      el.append(controls);
-      analysisPanel(el,p,next,c,btn,compare);
+      const meter=evalBar(dock,p.game);
+      const controls=document.createElement('div');controls.className='switches';
+      const prev=btn('‹ Назад',()=>navigate(path.slice(0,-1),[path.at(-1),...future]));
+      prev.disabled=!path.length;
+      let suggestion;
+      const forward=btn('Следующий ›',()=>next(future[0]||suggestion));
+      forward.disabled=!future.length;
+      controls.append(prev,btn('Перевернуть',()=>navigate(path,future,orientation==='white'?'black':'white',compare)),forward);
+      dock.append(controls);
+      if(resume)dock.append(btn('Следующий ход партии ›',resume,true));
+      el.append(btn('В начало',()=>navigate([],path.concat(future))));
+      analysisPanel(el,p,next,c,btn,compare,meter,san=>{
+        if(future.length)return;
+        suggestion=san;forward.disabled=false;
+        forward.textContent='Сыграть '+san+' ›';
+      });
       if(!p.game.legal().length)return;
       const title=document.createElement('strong');
       title.textContent=(p.game.turn()==='w'?'Ход белых':'Ход чёрных')+' · '+(c?'Ответы из репертуара':'Продолжения в базе нет');
@@ -162,7 +176,7 @@
         !c?.answers.some(a=>a.san===x.path.at(-1)) && !c?.other.some(a=>good(a)&&a.san===x.path.at(-1)));
       for(const x of branches)el.append(btn('Разобрать ответ на '+x.path.at(-1),()=>next(x.path.at(-1))));
       if(!c){title.textContent+='. Вернись на ход назад или продолжи самостоятельно.';return}
-      if(path.length) el.append(btn('Проверить себя в этой позиции',()=>session([c],()=>explore(path,orientation)),true));
+      if(path.length) el.append(btn('Проверить себя в этой позиции',()=>session([c],()=>navigate(path,future)),true));
       for(const a of [...c.answers,...c.other.filter(good)]){
         const b=btn(a.san+'  ·  '+(a.why||a.comment),()=>next(a.san));b.classList.add('choice');el.append(b);
       }

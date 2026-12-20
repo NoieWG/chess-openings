@@ -56,12 +56,15 @@
   };
   window.myGames=({screen,btn,home,position,explore},initial)=>{
     let imported=[],nick='',months=[],month='',games=[],pgn='',side='white',moves=[],report=null,index=0;
+    let stopScan,partial=[],paint,finalMate,failed=false,deep=false;
+    function stop(){stopScan?.();stopScan=null}
     nick=chessSync.player();
     function setGame(text){
-      moves=parseGame(text);pgn=text;report=null;index=0;
+      moves=parseGame(text);pgn=text;report=null;index=0;partial=[];failed=deep=false;finalMate=undefined;
       side=nick&&tag(text,'Black').toLowerCase()===nick.toLowerCase()?'black':'white';
     }
     function library(){
+      stop();
       const el=screen('Мои партии',home);
       const form=node('section','','card-block analysis');
       const input=node('input'),select=node('select'),status=node('small'),list=node('div');
@@ -84,7 +87,7 @@
       };
       function open(text){
         try{
-          setGame(text);review(true);
+          setGame(text);review();
         }catch(e){msg.textContent=e.message;msg.scrollIntoView()}
       }
       const archive=node('div');
@@ -168,48 +171,77 @@
         status.textContent='Партий · '+games.length+' · '+message;
       });
     }
-    function review(auto=false){
+    function review(){
       const el=screen('Разбор партии',library),current=moves[index];
       const path=moves.slice(0,index).map(m=>m.san);
-      const branch=s=>explore([...path,s],side,null,review);
+      function branch(s){
+        if(s===current?.san)return go(index+1);
+        stop();
+        explore([...path,s],side,null,()=>review(),[],current?()=>go(index+1):null);
+      }
       const nav=node('div','','switches');
-      function go(i){index=i;review()}
+      function go(i){index=Math.max(0,Math.min(moves.length,i));review()}
       const jump=node('select');jump.setAttribute('aria-label','Перейти к позиции');
       moves.forEach((m,i)=>jump.add(new Option((1+(i>>1))+(i%2?'… ':'. ')+m.san,i)));
       jump.add(new Option('Финал',moves.length));jump.value=index;jump.onchange=()=>go(+jump.value);
-      const prev=btn('‹ Назад',()=>go(index-1)),next=btn('Вперёд ›',()=>go(index+1));
+      const prev=btn('‹ Назад',()=>go(index-1)),next=btn('Следующий ›',()=>go(index+1));
       prev.disabled=!index;next.disabled=!current;
       nav.append(prev,jump,next);
-      el.append(node('strong',(tag(pgn,'White')||'Белые')+' — '+(tag(pgn,'Black')||'Чёрные')+'  '+tag(pgn,'Result')),nav);
-      position(el,path,side,branch);
+      const dock=node('div','','review-dock');
+      el.append(node('strong',(tag(pgn,'White')||'Белые')+' — '+(tag(pgn,'Black')||'Чёрные')+'  '+tag(pgn,'Result')),dock);
+      const board=position(el,path,side,branch);
+      const meter=evalBar(dock,board.game);
+      dock.append(nav);
       const box=node('section','','card-block analysis');
       el.append(box);
-      if(current)box.append(node('strong',(current.color==='w'?'Белые':'Чёрные')+' сыграли '+current.san+' — '+readMove(current)),btn('Сравнить этот ход со Stockfish',()=>explore(path,side,current.san,review)));
-      const toggle=btn('Я играю за '+(side==='white'?'белых':'чёрных')+' · сменить',()=>{side=side==='white'?'black':'white';review()});
-      const progress=node('small','Быстрая проверка на устройстве. Оставайся на этом экране до конца расчёта.');
-      if(!report){
-        const run=btn('Найти ошибки во всей партии',()=>{
-          run.disabled=true;
-          scanGame(moves,(i,n)=>progress.textContent='Stockfish · проверено '+i+' из '+n,
-            rows=>{report=rows;review()},()=>{run.disabled=false;progress.textContent='Движок недоступен. Попробуй ещё раз.'});
-        },true);
-        box.append(run,progress);if(auto===true)run.click();
+      if(current)box.append(node('strong',(current.color==='w'?'Белые':'Чёрные')+' сыграли '+current.san+' — '+readMove(current)));
+      if(current)box.append(btn(deep?'Скрыть варианты':'Сравнить этот ход со Stockfish',()=>{deep=!deep;review()}));
+      const summary=node('section','','card-block analysis');
+      const progress=node('small','Запускаю Stockfish…');
+      let detailed=false;
+      paint=()=>{
+        if(!el.isConnected)return;
+        if(!detailed){
+          const row=(report||partial)[index];
+          if(row)meter(row.score,row.mate);
+          else if(report&&!current)meter(-report.at(-1).after,finalMate);
+          else if(failed)meter(null);
+        }
+        if(!report&&!failed)progress.textContent='Stockfish · проверено '+partial.length+' из '+moves.length;
+        if(report||failed)drawReport();
+      };
+      if(deep&&current)analysisPanel(el,board,branch,window.replyCards.get(path.join(' ')),btn,current.san,(v,m)=>{
+        if(v!==null)detailed=true;
+        meter(v,m);
+      });
+      el.append(summary);
+      summary.append(progress);
+      paint();
+      if(!report&&!failed&&!stopScan){
+        stopScan=scanGame(moves,(_,n,rows)=>{partial=rows;paint()},
+          (rows,mate)=>{report=rows;finalMate=mate;stopScan=null;paint()},
+          ()=>{failed=true;stopScan=null;paint()});
       }
-      box.append(toggle);
-      if(!report)return;
-      const fmt=v=>Math.abs(v)===10000?(v>0?'мат сопернику':'мат нам'):(v>0?'+':'')+(v/100).toFixed(2);
-      const turns=report.filter(r=>moves[r.i].color===side[0]);
-      const drops=turns.filter(r=>r.loss>=80).sort((a,b)=>b.loss-a.loss);
-      box.append(node('strong','Стоит проверить · '+drops.length+' из '+turns.length+' ходов'),
-        node('small','Показаны падения оценки на 0,8 пешки и больше с точки зрения выбранного цвета. Это приблизительный расчёт. Открой момент и сравни варианты глубже.'));
-      for(const r of drops){
-        const m=moves[r.i];
-        const label=(1+(r.i>>1))+(r.i%2?'… ':'. ')+m.san+' · '+fmt(r.score)+' → '+fmt(r.after)+' · проверить '+r.best;
-        box.append(btn(label,()=>go(r.i),index===r.i));
+      function drawReport(){
+        summary.replaceChildren(btn('Я играю за '+(side==='white'?'белых':'чёрных')+' · сменить',()=>{side=side==='white'?'black':'white';review()}));
+        if(failed){
+          summary.append(btn('Повторить анализ',()=>{failed=false;review()}));
+          return;
+        }
+        const fmt=v=>Math.abs(v)===10000?(v>0?'мат сопернику':'мат нам'):(v>0?'+':'')+(v/100).toFixed(2);
+        const turns=report.filter(r=>moves[r.i].color===side[0]);
+        const drops=turns.filter(r=>r.loss>=80).sort((a,b)=>b.loss-a.loss);
+        summary.append(node('strong','Стоит проверить · '+drops.length+' из '+turns.length+' ходов'),
+          node('small','Показаны падения оценки на 0,8 пешки и больше с точки зрения выбранного цвета. Это приблизительный расчёт. Открой момент и сравни варианты глубже.'));
+        for(const r of drops){
+          const m=moves[r.i];
+          const label=(1+(r.i>>1))+(r.i%2?'… ':'. ')+m.san+' · '+fmt(r.score)+' → '+fmt(r.after)+' · проверить '+r.best;
+          summary.append(btn(label,()=>go(r.i),index===r.i));
+        }
       }
     }
     if(initial){
-      try{setGame(initial);review(true);return}catch{}
+      try{setGame(initial);review();return}catch{}
     }
     library();
   };

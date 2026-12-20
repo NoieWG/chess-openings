@@ -212,3 +212,12 @@ summary{cursor:pointer;font-weight:600}
 .analysis details p {margin:6px 0}
 .analysis .btn:disabled,.switches .btn:disabled {opacity:.5}
 .analysis > div > .btn {margin:4px 0;text-align:left}
+.review-dock {position:sticky;top:0;z-index:20;background:var(--sec-bg);display:grid;gap:8px;padding:7px 0;box-shadow:0 4px 6px -6px #0006}
+.review-dock .switches .btn {margin:0;font-size:clamp(12px,3.5vw,14px);padding:10px 3px;white-space:nowrap}
+.review-dock .switches select {min-width:0;padding:6px;flex:1}
+.review-dock > .btn {margin:0;width:100%}
+.eval-caption {display:flex;justify-content:space-between;gap:4px;align-items:center;font-size:12px;font-weight:500}
+.eval-caption strong {font-size:14px;text-align:center;font-variant-numeric:tabular-nums}
+.eval-track {position:relative;height:10px;border-radius:5px;margin-top:4px;overflow:hidden;background:#212934;border:1px solid #858e98}
+.eval-track div {background:#fff;height:100%;transition:width .16s}
+.eval-track:after {content:'';position:absolute;inset:0 auto 0 50%;width:2px;background:#9ca6b0}
