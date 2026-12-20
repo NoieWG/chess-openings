@@ -20,6 +20,8 @@ const sample=(time,result='0-1')=>'[Event "Test"]\n[White "Opponent"]\n[Black "E
   assert.equal(games.length,2);
   assert.equal(games[0].pgn,late);
   data=early;
+  assert.equal((await chessSync.monthly('example','2026/12')).length,2);
+  assert.equal((await chessSync.monthly('example','2026/12'))[0].pgn,late);
   assert.equal((await chessSync.update('example'))[0].pgn,late);
   global.fetch=async()=>{throw Error('offline')};
   await assert.rejects(chessSync.update('example'));

@@ -2387,7 +2387,7 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
       return format==='text'?await r.text():await r.json();
     }finally{clearTimeout(timer)}
   }
-  async function monthly(name,month){
+  async function downloadMonth(name,month){
     const path=name.toLowerCase()+'/games/'+month;
     try{
       const games=parse(await download(path+'/pgn','text'),name);
@@ -2395,6 +2395,19 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
     }catch{}
     const data=await download(path);
     return data.games.filter(g=>g.rules==='chess'&&g.pgn).sort((a,b)=>b.end_time-a.end_time);
+  }
+  function merge(fresh,old){
+    const unique=new Map();
+    for(const g of [...old,...fresh]){
+      const key=[g.end_time,g.white.username.toLowerCase(),g.black.username.toLowerCase()].join('/');
+      unique.set(key,g);
+    }
+    return [...unique.values()].sort((a,b)=>b.end_time-a.end_time);
+  }
+  async function monthly(name,month){
+    const fresh=await downloadMonth(name,month);
+    const saved=cached(name).filter(g=>new Date(g.end_time*1000).toISOString().slice(0,7).replace('-','/')===month);
+    return merge(fresh,saved);
   }
   const pending=new Map();
   async function latest(name){
@@ -2408,8 +2421,7 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
       if(!/^\d{4}\/\d{2}$/.test(m))throw Error();
       fresh=await monthly(name,m);
     }
-    const all=[...fresh,...cached(name)].sort((a,b)=>b.end_time-a.end_time);
-    const games=[...new Map(all.map(g=>[g.end_time,g])).values()].slice(0,30);
+    const games=merge(fresh,cached(name)).slice(0,30);
     try{localStorage.setItem(cacheKey(name),JSON.stringify({games}))}catch{}
     return games;
   }
