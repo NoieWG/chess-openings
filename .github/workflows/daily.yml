@@ -1,0 +1,42 @@
+name: Daily chess reminder
+on:
+  schedule:
+    - cron: '0 16 * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send a private Telegram reminder
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          token, chat = os.environ['TOKEN'], os.environ['CHAT']
+          if not token or not chat:
+              print('Waiting for Telegram secrets')
+              raise SystemExit(0)
+          if not chat.isdecimal():
+              raise SystemExit('Expected a private chat ID')
+          body = {
+              'chat_id': chat,
+              'text': '♟ Время для шахмат! Реши пять позиций или разбери одну ошибку из последней партии. Перед ходом проверь шахи, взятия и угрозы.',
+              'reply_markup': {'inline_keyboard': [[{
+                  'text': 'Начать тренировку',
+                  'url': 'https://t.me/chesszqq_bot?startapp'
+              }]]}
+          }
+          try:
+              req = urllib.request.Request('https://api.telegram.org/bot'+token+'/sendMessage',
+                  json.dumps(body).encode(), {'Content-Type':'application/json'})
+              with urllib.request.urlopen(req, timeout=15) as response:
+                  ok = json.load(response).get('ok')
+          except Exception:
+              ok = False
+          if not ok:
+              raise SystemExit('Telegram delivery failed. Check secrets and /start.')
+          PY
