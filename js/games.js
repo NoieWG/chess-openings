@@ -28,15 +28,39 @@
     const e=document.createElement(type);e.className=cls;e.textContent=text;return e;
   }
   async function request(path){
-    const res=await fetch('https://api.chess.com/pub/player/'+path,{credentials:'omit'});
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),9000);
+    let res;
+    try{res=await fetch('https://api.chess.com/pub/player/'+path,{credentials:'omit',signal:ctrl.signal})}
+    finally{clearTimeout(timer)}
     if(!res.ok)throw Error(res.status===404?'Игрок или архив не найден. Проверь ник.':'Архив временно недоступен.');
     return res.json();
   }
-  window.myGames=({screen,btn,home,position,explore})=>{
+  window.latestCard=(panel,ui)=>{
+    const name=chessSync.player();
+    if(!name)return;
+    const card=node('section','','card-block analysis');
+    const info=node('strong'),status=node('small'),actions=node('div','','switches');
+    let latest;
+    const start=ui.btn('Разобрать партию',()=>myGames(ui,latest.pgn),true);
+    const refresh=ui.btn('Обновить',()=>reload());
+    actions.append(start,refresh);
+    card.append(node('small','ПОСЛЕДНЯЯ ПАРТИЯ · '+name),info,actions,status);
+    panel.append(card);
+    const reload=chessSync.watch(card,name,(games,message)=>{
+      latest=games[0]||latest;
+      start.hidden=!latest;refresh.disabled=message.startsWith('Проверяю');
+      status.textContent=message;
+      info.textContent=latest?latest.white.username+' — '+latest.black.username+' · '+tag(latest.pgn,'Result'):'';
+      if(latest)status.textContent+=' · Игра от '+new Date(latest.end_time*1000).toLocaleString('ru');
+    });
+  };
+  window.myGames=({screen,btn,home,position,explore},initial)=>{
     let imported=[],nick='',months=[],month='',games=[],pgn='',side='white',moves=[],report=null,index=0;
-    try{nick=localStorage.getItem('chesscom')||''}catch{}
-    const profile=new URLSearchParams(location.hash.slice(1)).get('player')||window.Telegram?.WebApp?.initDataUnsafe?.start_param?.match(/^player_(.+)$/)?.[1];
-    if(!nick&&profile&&/^[a-z0-9_-]{1,50}$/i.test(profile))nick=profile;
+    nick=chessSync.player();
+    function setGame(text){
+      moves=parseGame(text);pgn=text;report=null;index=0;
+      side=nick&&tag(text,'Black').toLowerCase()===nick.toLowerCase()?'black':'white';
+    }
     function library(){
       const el=screen('Мои партии',home);
       const form=node('section','','card-block analysis');
@@ -44,7 +68,12 @@
       input.placeholder='Ник на Chess.com';input.value=nick;input.autocapitalize='none';
       input.setAttribute('aria-label',input.placeholder);
       select.setAttribute('aria-label','Месяц');
-      const load=btn('Загрузить партии',()=>fetchGames(true),true);
+      const load=btn('Загрузить партии',()=>{
+        const name=input.value.trim();
+        if(!/^[a-z0-9_-]{1,50}$/i.test(name)){status.textContent='Укажи ник без адреса сайта.';return}
+        if(name===nick)return fetchGames(true);
+        nick=name;month='';months=[];games=[];library();
+      },true);
       form.append(node('strong','Chess.com'),input,load,node('small','Только публичные партии. Ник сохранится на этом устройстве. Свежие игры могут появиться с задержкой.'),select,status,list);
       const paste=node('section','','card-block analysis'),area=node('textarea'),file=node('input'),msg=node('small');
       area.rows=4;area.placeholder='1. e4 c5 2. Nf3 d6 …';area.value=imported.length>1?'':pgn;
@@ -55,9 +84,7 @@
       };
       function open(text){
         try{
-          moves=parseGame(text);pgn=text;report=null;index=0;
-          side=nick&&tag(text,'Black').toLowerCase()===nick.toLowerCase()?'black':'white';
-          review();
+          setGame(text);review(true);
         }catch(e){msg.textContent=e.message;msg.scrollIntoView()}
       }
       const archive=node('div');
@@ -92,7 +119,7 @@
         for(const m of months)select.add(new Option(m,m,false,m===month));
         list.replaceChildren();
         if(!month)return;
-        status.textContent='Обычных партий за месяц · '+games.length;
+        status.textContent='Партий · '+games.length;
         let count=0;
         function page(){
           for(const g of games.slice(count,count+10)){
@@ -108,24 +135,40 @@
         input.disabled=select.disabled=load.disabled=true;list.replaceChildren();status.textContent='Читаю архив…';
         try{
           if(refresh){
-            const name=input.value.trim().toLowerCase();
-            if(!/^[a-z0-9_-]{1,50}$/.test(name))throw Error('Укажи ник без адреса сайта.');
-            const data=await request(name+'/games/archives');
-            months=data.archives.map(s=>s.slice(-7)).filter(s=>/^\d{4}\/\d{2}$/.test(s)).reverse();
-            nick=name;month=months[0];games=[];draw();
+            const name=input.value.trim();
+            if(!/^[a-z0-9_-]{1,50}$/i.test(name))throw Error('Укажи ник без адреса сайта.');
+            nick=name;
             try{localStorage.setItem('chesscom',nick)}catch{}
-            if(!month){status.textContent='Публичных партий пока нет.';return}
+            const recent=chessSync.cached(nick);
+            month='Недавние';months=[month];games=recent;draw();
+            status.textContent='Проверяю партии…';
+            const latest=await chessSync.update(name);
+            if(!el.isConnected)return;
+            games=latest;
+            months=['Недавние',...new Set(games.map(g=>new Date(g.end_time*1000).toISOString().slice(0,7).replace('-','/')))];
+            draw();
+            let data;
+            try{data=await request(name.toLowerCase()+'/games/archives')}catch{return}
+            if(!el.isConnected)return;
+            months=data.archives.map(s=>s.slice(-7)).filter(s=>/^\d{4}\/\d{2}$/.test(s)).reverse();
+            months=[...new Set(['Недавние',...months,...Array.from(select.options,o=>o.value)])];draw();return;
           }
           status.textContent='Загружаю партии…';
-          const data=await request(nick+'/games/'+month);
-          games=data.games.filter(g=>g.rules==='chess'&&g.pgn).reverse();draw();
+          games=await chessSync.monthly(nick,month);draw();
         }catch(e){status.textContent=(e instanceof TypeError?'Браузер не получил архив Chess.com.':e.message)+' Можно вставить PGN ниже.'}
         finally{input.disabled=select.disabled=load.disabled=false}
       }
-      select.onchange=()=>{month=select.value;games=[];fetchGames(false)};
+      select.onchange=()=>{month=select.value;games=[];if(month==='Недавние'){games=chessSync.cached(nick);draw()}else fetchGames(false)};
       draw();
+      if(nick&&(!month||month==='Недавние'))fetchGames(true);
+      const watched=nick;
+      if(watched)chessSync.watch(list,watched,(latest,message)=>{
+        if(watched!==nick||month!=='Недавние'||input.disabled||nick.toLowerCase()!==input.value.trim().toLowerCase())return;
+        if(latest.length&&latest[0].end_time> (games[0]?.end_time||0)){games=latest;draw()}
+        status.textContent='Партий · '+games.length+' · '+message;
+      });
     }
-    function review(){
+    function review(auto=false){
       const el=screen('Разбор партии',library),current=moves[index];
       const path=moves.slice(0,index).map(m=>m.san);
       const branch=s=>explore([...path,s],side,null,review);
@@ -150,7 +193,7 @@
           scanGame(moves,(i,n)=>progress.textContent='Stockfish · проверено '+i+' из '+n,
             rows=>{report=rows;review()},()=>{run.disabled=false;progress.textContent='Движок недоступен. Попробуй ещё раз.'});
         },true);
-        box.append(run,progress);
+        box.append(run,progress);if(auto===true)run.click();
       }
       box.append(toggle);
       if(!report)return;
@@ -164,6 +207,9 @@
         const label=(1+(r.i>>1))+(r.i%2?'… ':'. ')+m.san+' · '+fmt(r.score)+' → '+fmt(r.after)+' · проверить '+r.best;
         box.append(btn(label,()=>go(r.i),index===r.i));
       }
+    }
+    if(initial){
+      try{setGame(initial);review(true);return}catch{}
     }
     library();
   };

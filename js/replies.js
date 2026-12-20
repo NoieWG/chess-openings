@@ -35,7 +35,9 @@
       const queue=[...mix(review),...mix(fresh),...pool.filter(c=>!due(c)&&stats(c)[2]).sort((a,b)=>stats(a)[1]-stats(b)[1])];
       launch.append(btn('Начать серию · 5 позиций',()=>session(queue.slice(0,5)),true));
       if(review.length)launch.append(btn('Повторить трудные',()=>session(review.slice(0,10))));
-      panel.append(btn('Мои партии · Chess.com и PGN  ›',()=>myGames({screen,btn,home,position,explore})),btn('Репертуар за чёрных · 10 уроков  ›',repertoire),btn('Разбор на доске · Stockfish  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
+      const gameUI={screen,btn,home,position,explore};
+      latestCard(panel,gameUI);
+      panel.append(btn('Мои партии · Chess.com и PGN  ›',()=>myGames(gameUI)),btn('Репертуар за чёрных · 10 уроков  ›',repertoire),btn('Разбор на доске · Stockfish  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
       const guide=document.createElement('details');guide.className='card-block';
       guide.innerHTML='<summary>Как тренироваться с рейтинга 750</summary><p><b>1. Перестань отдавать фигуры.</b> Решай пять стартовых позиций в день. Перед ходом проверь, что соперник сможет взять после него.</p><p><b>2. Собери репертуар.</b> Белыми начни с e4 и итальянской партии против e5. Чёрными отвечай на e4 ходом c5, на d4 — d5. В разборе на доске проверь другие ответы.</p><p><b>3. Переноси знания в партии.</b> Играй с контролем 15+10. После партии восстанови первые ходы, найди момент, когда потерял план. Отдельно решай задачи на тактику и практикуй окончания.</p><p>После трёх успешных повторений в разные дни позиция закреплена. Интервалы — 1, 3, 7, 14 и 30 дней. После подсказки или промаха повтори сегодня. Прогресс ответов хранится на этом устройстве.</p>';
       const help=document.createElement('details');help.className='card-block';
