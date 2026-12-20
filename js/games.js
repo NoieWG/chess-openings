@@ -35,6 +35,8 @@
   window.myGames=({screen,btn,home,position,explore})=>{
     let imported=[],nick='',months=[],month='',games=[],pgn='',side='white',moves=[],report=null,index=0;
     try{nick=localStorage.getItem('chesscom')||''}catch{}
+    const profile=new URLSearchParams(location.hash.slice(1)).get('player')||window.Telegram?.WebApp?.initDataUnsafe?.start_param?.match(/^player_(.+)$/)?.[1];
+    if(!nick&&profile&&/^[a-z0-9_-]{1,50}$/i.test(profile))nick=profile;
     function library(){
       const el=screen('Мои партии',home);
       const form=node('section','','card-block analysis');
@@ -54,7 +56,7 @@
       function open(text){
         try{
           moves=parseGame(text);pgn=text;report=null;index=0;
-          side=nick&&tag(text,'Black').toLowerCase()===nick?'black':'white';
+          side=nick&&tag(text,'Black').toLowerCase()===nick.toLowerCase()?'black':'white';
           review();
         }catch(e){msg.textContent=e.message;msg.scrollIntoView()}
       }
