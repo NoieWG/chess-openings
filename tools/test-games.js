@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+global.window=global;
+global.document={querySelector:()=>true};
+global.location={href:'http://localhost/'};
+require('../js/chess-core');
+require('../js/analysis');
+require('../js/games');
+const last=s=>readMove(parseGame(s).at(-1));
+assert.equal(last('[Event "Blitz"]\n[White "A"]\n\n1.e4 {[%clk 0:02:59]} e5 2.Nf3 $1 (2.Bc4 (2.d4)) Nc6 3.Bb5 a6 4.Bxc6! 1-0'),'слон с b5 берёт коня на c6');
+assert.match(last('1. f3 e5 2. g4?? Qh4#'),/ферзь с d8 идёт на h4 — мат/);
+assert.match(last('e4 a6 e5 d5 exd6'),/на проходе/);
+assert.match(last('e4 e5 Nf3 Nc6 Bc4 Nf6 0-0'),/король на g1, ладья на f1/);
+assert.match(last('a4 h5 a5 h4 a6 h3 axb7 hxg2 bxa8=Q'),/превращается в ферзя/);
+assert.throws(()=>parseGame('e4 e5 Bx5'));
+assert.throws(()=>parseGame('[FEN "abc"]\ne4'));
+console.log('PGN and move descriptions passed');

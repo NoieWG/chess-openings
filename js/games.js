@@ -1,0 +1,168 @@
+(function(){
+  function tag(pgn,name){
+    return pgn.match(new RegExp('^\\s*\\['+name+'\\s+"([^"]*)"\\s*\\]','m'))?.[1]||'';
+  }
+  window.parseGame=pgn=>{
+    if(pgn.length>500000||tag(pgn,'FEN')||/\[Event\s+"/g.test(pgn.replace(/\[Event\s+"/,'')))
+      throw Error('Вставь одну обычную партию из начальной позиции.');
+    const raw=pgn.replace(/^\s*\[.*\]\s*$/gm,' ').replace(/\{[^}]*\}|;[^\n]*/g,' ');
+    let line='',depth=0;
+    for(const c of raw){
+      if(c==='(')depth++;
+      else if(c===')')depth--;
+      else if(!depth)line+=c;
+      if(depth<0)break;
+    }
+    if(depth)throw Error('Проверь скобки в PGN.');
+    const game=new ChessGame(),moves=[];
+    for(const token of line.replace(/\$\d+|\d+\.+|[!?]/g,' ').trim().split(/\s+/)){
+      if(!token||/^(1-0|0-1|1\/2-1\/2|\*)$/.test(token))break;
+      const m=game.move(token.replace(/0/g,'O'));
+      if(!m||moves.length>=1200)throw Error('Не удалось прочитать ход '+(1+(moves.length>>1))+' · '+token.slice(0,20));
+      moves.push(m);
+    }
+    if(!moves.length)throw Error('Вставь PGN или список ходов.');
+    return moves;
+  };
+  function node(type,text='',cls=''){
+    const e=document.createElement(type);e.className=cls;e.textContent=text;return e;
+  }
+  async function request(path){
+    const res=await fetch('https://api.chess.com/pub/player/'+path,{credentials:'omit'});
+    if(!res.ok)throw Error(res.status===404?'Игрок или архив не найден. Проверь ник.':'Архив временно недоступен.');
+    return res.json();
+  }
+  window.myGames=({screen,btn,home,position,explore})=>{
+    let imported=[],nick='',months=[],month='',games=[],pgn='',side='white',moves=[],report=null,index=0;
+    try{nick=localStorage.getItem('chesscom')||''}catch{}
+    function library(){
+      const el=screen('Мои партии',home);
+      const form=node('section','','card-block analysis');
+      const input=node('input'),select=node('select'),status=node('small'),list=node('div');
+      input.placeholder='Ник на Chess.com';input.value=nick;input.autocapitalize='none';
+      input.setAttribute('aria-label',input.placeholder);
+      select.setAttribute('aria-label','Месяц');
+      const load=btn('Загрузить партии',()=>fetchGames(true),true);
+      form.append(node('strong','Chess.com'),input,load,node('small','Только публичные партии. Ник сохранится на этом устройстве. Свежие игры могут появиться с задержкой.'),select,status,list);
+      const paste=node('section','','card-block analysis'),area=node('textarea'),file=node('input'),msg=node('small');
+      area.rows=4;area.placeholder='1. e4 c5 2. Nf3 d6 …';area.value=imported.length>1?'':pgn;
+      file.type='file';file.accept='.pgn,.txt';
+      file.onchange=async()=>{
+        try{if(file.files[0].size>5000000)throw Error();area.value=await file.files[0].text();readArchive()}
+        catch{msg.textContent='Выбери PGN до 5 МБ.'}
+      };
+      function open(text){
+        try{
+          moves=parseGame(text);pgn=text;report=null;index=0;
+          side=nick&&tag(text,'Black').toLowerCase()===nick?'black':'white';
+          review();
+        }catch(e){msg.textContent=e.message;msg.scrollIntoView()}
+      }
+      const archive=node('div');
+      function drawArchive(){
+        archive.replaceChildren();
+        if(imported.length<2)return;
+        archive.append(node('strong','Партий в PGN · '+imported.length));
+        let i=0;
+        function more(){
+          for(const text of imported.slice(i,i+15)){
+            const label=(++i)+'. '+(tag(text,'White')||'Белые')+' — '+(tag(text,'Black')||'Чёрные')+' · '+tag(text,'Result');
+            archive.append(btn(label,()=>open(text)));
+          }
+          if(i<imported.length){
+            const next=btn('Ещё партии',()=>{next.remove();more()});archive.append(next);
+          }
+        }
+        more();
+      }
+      function readArchive(){
+        msg.textContent='';
+        if(area.value.length>5000000){msg.textContent='Выбери PGN до 5 МБ.';return}
+        imported=area.value.trim().split(/(?=^\[Event\s+")/m);
+        drawArchive();
+        if(imported.length===1)open(imported[0]);
+      }
+      drawArchive();
+      paste.append(node('strong','Вставить партию или открыть файл'),node('small','На Chess.com открой завершённую партию, выбери «Поделиться» и скопируй PGN. Подойдут и список ходов, и файл с несколькими партиями.'),area,file,btn('Открыть PGN',readArchive),msg,archive);
+      el.append(form,paste);
+      function draw(){
+        select.replaceChildren();select.hidden=!months.length;
+        for(const m of months)select.add(new Option(m,m,false,m===month));
+        list.replaceChildren();
+        if(!month)return;
+        status.textContent='Обычных партий за месяц · '+games.length;
+        let count=0;
+        function page(){
+          for(const g of games.slice(count,count+10)){
+            const label=new Date(g.end_time*1000).toLocaleDateString('ru')+' · '+g.white.username+' — '+g.black.username+' · '+tag(g.pgn,'Result');
+            list.append(btn(label,()=>open(g.pgn)));
+          }
+          count+=10;
+          if(count<games.length){const more=btn('Ещё партии',()=>{more.remove();page()});list.append(more)}
+        }
+        page();
+      }
+      async function fetchGames(refresh){
+        input.disabled=select.disabled=load.disabled=true;list.replaceChildren();status.textContent='Читаю архив…';
+        try{
+          if(refresh){
+            const name=input.value.trim().toLowerCase();
+            if(!/^[a-z0-9_-]{1,50}$/.test(name))throw Error('Укажи ник без адреса сайта.');
+            const data=await request(name+'/games/archives');
+            months=data.archives.map(s=>s.slice(-7)).filter(s=>/^\d{4}\/\d{2}$/.test(s)).reverse();
+            nick=name;month=months[0];games=[];draw();
+            try{localStorage.setItem('chesscom',nick)}catch{}
+            if(!month){status.textContent='Публичных партий пока нет.';return}
+          }
+          status.textContent='Загружаю партии…';
+          const data=await request(nick+'/games/'+month);
+          games=data.games.filter(g=>g.rules==='chess'&&g.pgn).reverse();draw();
+        }catch(e){status.textContent=(e instanceof TypeError?'Браузер не получил архив Chess.com.':e.message)+' Можно вставить PGN ниже.'}
+        finally{input.disabled=select.disabled=load.disabled=false}
+      }
+      select.onchange=()=>{month=select.value;games=[];fetchGames(false)};
+      draw();
+    }
+    function review(){
+      const el=screen('Разбор партии',library),current=moves[index];
+      const path=moves.slice(0,index).map(m=>m.san);
+      const branch=s=>explore([...path,s],side,null,review);
+      const nav=node('div','','switches');
+      function go(i){index=i;review()}
+      const jump=node('select');jump.setAttribute('aria-label','Перейти к позиции');
+      moves.forEach((m,i)=>jump.add(new Option((1+(i>>1))+(i%2?'… ':'. ')+m.san,i)));
+      jump.add(new Option('Финал',moves.length));jump.value=index;jump.onchange=()=>go(+jump.value);
+      const prev=btn('‹ Назад',()=>go(index-1)),next=btn('Вперёд ›',()=>go(index+1));
+      prev.disabled=!index;next.disabled=!current;
+      nav.append(prev,jump,next);
+      el.append(node('strong',(tag(pgn,'White')||'Белые')+' — '+(tag(pgn,'Black')||'Чёрные')+'  '+tag(pgn,'Result')),nav);
+      position(el,path,side,branch);
+      const box=node('section','','card-block analysis');
+      el.append(box);
+      if(current)box.append(node('strong',(current.color==='w'?'Белые':'Чёрные')+' сыграли '+current.san+' — '+readMove(current)),btn('Сравнить этот ход со Stockfish',()=>explore(path,side,current.san,review)));
+      const toggle=btn('Я играю за '+(side==='white'?'белых':'чёрных')+' · сменить',()=>{side=side==='white'?'black':'white';review()});
+      const progress=node('small','Быстрая проверка на устройстве. Оставайся на этом экране до конца расчёта.');
+      if(!report){
+        const run=btn('Найти ошибки во всей партии',()=>{
+          run.disabled=true;
+          scanGame(moves,(i,n)=>progress.textContent='Stockfish · проверено '+i+' из '+n,
+            rows=>{report=rows;review()},()=>{run.disabled=false;progress.textContent='Движок недоступен. Попробуй ещё раз.'});
+        },true);
+        box.append(run,progress);
+      }
+      box.append(toggle);
+      if(!report)return;
+      const fmt=v=>Math.abs(v)===10000?(v>0?'мат сопернику':'мат нам'):(v>0?'+':'')+(v/100).toFixed(2);
+      const turns=report.filter(r=>moves[r.i].color===side[0]);
+      const drops=turns.filter(r=>r.loss>=80).sort((a,b)=>b.loss-a.loss);
+      box.append(node('strong','Стоит проверить · '+drops.length+' из '+turns.length+' ходов'),
+        node('small','Показаны падения оценки на 0,8 пешки и больше с точки зрения выбранного цвета. Это приблизительный расчёт. Открой момент и сравни варианты глубже.'));
+      for(const r of drops){
+        const m=moves[r.i];
+        const label=(1+(r.i>>1))+(r.i%2?'… ':'. ')+m.san+' · '+fmt(r.score)+' → '+fmt(r.after)+' · проверить '+r.best;
+        box.append(btn(label,()=>go(r.i),index===r.i));
+      }
+    }
+    library();
+  };
+})();

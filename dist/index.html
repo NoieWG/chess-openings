@@ -214,6 +214,14 @@ summary{cursor:pointer;font-weight:600}
 .analysis a {color:var(--accent)}
 .analysis > div > div {border-top:1px solid var(--border);margin:12px 0;padding-top:12px}
 .analysis .sequence {margin-bottom:10px;color:var(--hint)}
+.analysis input,.analysis textarea,.reply select {font:inherit;min-width:0;width:100%;max-width:100%;border-radius:10px;border:1px solid var(--border);background:transparent;color:inherit;padding:10px}
+.reply select {width:auto;max-width:100%}
+.reply .switches select {max-width:38%}
+.analysis {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.analysis details {margin:8px 0 14px}
+.analysis details p {margin:6px 0}
+.analysis .btn:disabled,.switches .btn:disabled {opacity:.5}
+.analysis > div > .btn {margin:4px 0;text-align:left}
 
 </style>
 </head>
@@ -2157,8 +2165,58 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
   const uci=m=>m.from+m.to+(m.promotion||'');
   const decode=s=>({from:s.slice(0,2),to:s.slice(2,4),promotion:s[4]});
   const names={p:'пешку',n:'коня',b:'слона',r:'ладью',q:'ферзя',k:'короля'};
+  window.readMove=m=>{
+    const piece={p:'пешка',n:'конь',b:'слон',r:'ладья',q:'ферзь',k:'король'}[m.piece];
+    let text=piece+' с '+m.from+(m.captured?' берёт '+names[m.captured]+(m.flags.includes('e')?' на проходе, переходя на ':' на '):' идёт на ')+m.to;
+    if(m.san.startsWith('O-O'))text=(m.to[0]==='g'?'короткая':'длинная')+' рокировка, король на '+m.to+', ладья на '+(m.to[0]==='g'?'f':'d')+m.to[1];
+    if(m.promotion)text+=', превращается в '+names[m.promotion];
+    return text+(m.san.endsWith('#')?' — мат':m.san.endsWith('+')?' — шах':'');
+  };
   let cancel=()=>{};
   window.stopAnalysis=()=>cancel();
+  // Each score is relative to the player about to move.
+  window.scanGame=(moves,progress,done,error)=>{
+    cancel();
+    let worker,timer,closed=false,row;
+    const scores=[],game=new ChessGame(),path=[];
+    cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate()};
+    function fail(){if(!closed){cancel();error()}}
+    try{worker=new Worker(new URL(file,base))}catch{return fail()}
+    const send=s=>worker.postMessage(s);
+    function search(){
+      clearTimeout(timer);timer=setTimeout(fail,30000);
+      progress(path.length,moves.length);
+      if(!game.legal().length)return finish(game.inCheck()?-10000:0);
+      row=null;
+      send('position startpos'+(path.length?' moves '+path.join(' '):''));
+      send('go nodes 9000');
+    }
+    function finish(last){
+      const changes=scores.map(({score,best},i)=>{
+        const after=-(scores[i+1]?.score??last);
+        return {i,best,score,after,loss:best===moves[i].san?0:score-after};
+      });
+      cancel();done(changes);
+    }
+    worker.onerror=fail;
+    worker.onmessage=({data})=>{
+      if(closed)return;
+      if(data==='uciok'){send('isready');return}
+      if(data==='readyok')return search();
+      const m=data.match(/score (cp|mate) (-?\d+) .*?\bpv (\S+)/);
+      if(m)row={score:m[1]==='mate'?Math.sign(+m[2])*10000:Math.max(-9000,Math.min(9000,+m[2])),move:m[3]};
+      if(!data.startsWith('bestmove'))return;
+      if(!row)return fail();
+      if(path.length===moves.length)return finish(row.score);
+      const best=game.move(decode(row.move));
+      if(!best)return fail();
+      game.undo();
+      scores.push({score:row.score,best:best.san});
+      const played=moves[path.length];
+      game.move(played.san);path.push(uci(played));search();
+    };
+    timer=setTimeout(fail,45000);send('uci');
+  };
   function explain(game,m,book){
     const facts=[];
     if(m.san.endsWith('#'))return 'Мат. Король под шахом, и легальной защиты нет.';
@@ -2186,6 +2244,7 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
     return facts.join(' ')||'Сравни продолжения ниже. Обрати внимание, что соперник может взять или атаковать в ответ.';
   }
   window.analysisPanel=function(el,p,next,card,btn,compare){
+    let played=compare;
     const history=p.game.history({verbose:true});
     const legal=p.game.moves({verbose:true});
     const box=document.createElement('section');box.className='card-block analysis';el.append(box);
@@ -2197,7 +2256,7 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
     box.append(run,body,footer);
     if(compare)start();
     function start(){
-      cancel();run.disabled=true;body.textContent='Загружаю движок…';
+      cancel();compare=played;run.disabled=true;body.textContent='Загружаю движок…';
       let worker,timer,closed=false,rows=[],complete=[],best=[],special=null;
       cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate();run.disabled=false};
       function fail(){cancel();body.textContent='Не удалось запустить движок. Проверь соединение и повтори на сайте по HTTPS.'}
@@ -2206,7 +2265,7 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
       const send=s=>worker.postMessage(s);
       const pos='position startpos'+(history.length?' moves '+history.map(uci).join(' '):'');
       function search(move){
-        rows=[];complete=[];special=move;
+        rows=[];complete=[];special=move;if(move)played=move.san;
         body.textContent=move?'Проверяю '+move.san+'…':'Сравниваю продолжения…';
         send('setoption name MultiPV value '+(move?1:3));send(pos);
         send('go movetime '+(move?1200:1800)+(move?' searchmoves '+uci(move):''));
@@ -2240,12 +2299,14 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
         clearTimeout(timer);run.disabled=false;run.textContent='Пересчитать';
         body.replaceChildren();
         const note=document.createElement('p');
-        note.textContent='Оценка за '+(p.game.turn()==='w'?'белых':'чёрных')+'. Плюс — в твою пользу. Близкие оценки могут поменяться при более долгом расчёте.';
+        note.textContent='Оценка за '+(p.game.turn()==='w'?'белых':'чёрных')+'. Плюс означает преимущество этой стороны, минус — соперника. 0.00 — примерно равная позиция. Единица примерно соответствует пешке, учитывается и активность фигур.';
         body.append(note);
-        if(extra&&extra.type==='cp'&&best[0].type==='cp'){
-          const gap=best[0].v-extra.v;
+        const checked=extra||best.find(r=>r.m.san===played);
+        if(checked===best[0])body.append('Ход '+played+' совпал с выбором движка.');
+        if(checked&&checked!==best[0]&&checked.type==='cp'&&best[0].type==='cp'){
+          const gap=best[0].v-checked.v;
           const cmp=document.createElement('p');
-          cmp.textContent=Math.abs(gap)<35?'Оценки близки. Сравни, в каком варианте тебе понятнее план.':gap>0?'После '+extra.m.san+' оценка ниже на '+(gap/100).toFixed(2)+'. Посмотри на первый ответ соперника в этом варианте.':'При отдельной проверке оценка оказалась выше. Глубина расчёта может отличаться.';
+          cmp.textContent=Math.abs(gap)<35?'Оценки близки. Сравни, в каком варианте тебе понятнее план.':gap>0?'После '+checked.m.san+' оценка ниже на '+(gap/100).toFixed(2)+'. Посмотри на первый ответ соперника в этом варианте.':'При отдельной проверке оценка оказалась выше. Глубина расчёта может отличаться.';
           body.append(cmp);
         }
         p.render({arrows:[{from:best[0].m.from,to:best[0].m.to,kind:'main'}]});
@@ -2254,31 +2315,206 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
           const score=type==='mate'?(v>0?'мат за ':'получаем мат за ')+Math.abs(v):(v>0?'+':'')+(v/100).toFixed(2);
           const node=document.createElement('div');
           const h=document.createElement('strong');
-          h.textContent=(i===0?'Выбор движка':r===extra?'Твой вариант':'Вариант '+(i+1))+' · '+m.san+'  '+score;
+          h.textContent=(i===0?'Выбор движка':m.san===played?'Для сравнения':'Вариант '+(i+1))+' · '+m.san+'  '+score;
           const desc=document.createElement('p');
           const book=card?.answers.find(a=>a.san===m.san)?.why;
-          desc.textContent=explain(p.game,m,book);
-          const pv=[];
-          for(const s of moves){const x=p.game.move(decode(s));if(!x)break;pv.push(x.san)}
+          desc.textContent=readMove(m)+'. '+explain(p.game,m,book);
+          const pv=[],details=document.createElement('details');
+          details.innerHTML='<summary>Прочитать продолжение по-русски</summary>';
+          for(const s of moves){const x=p.game.move(decode(s));if(!x)break;pv.push(x.san);
+            const step=document.createElement('p');
+            step.textContent=(x.color==='w'?'Белые':'Чёрные')+' · '+x.san+' — '+readMove(x);
+            details.append(step)}
           pv.forEach(()=>p.game.undo());
           if(pv.length>1){
             p.game.move(m.san);
             const reply=p.game.move(pv[1]);
             p.game.undo();p.game.undo();
             const effect=reply.san.endsWith('#')?'ставит мат':reply.captured?'забирает '+names[reply.captured]+' на '+reply.to:reply.san.endsWith('+')?'даёт шах':null;
-            if(effect)desc.textContent+=' В расчёте соперник '+effect+' ходом '+reply.san+'.';
+            if(effect)desc.textContent+=' Ответ соперника в расчёте — '+reply.san+' ('+readMove(reply)+').';
           }
           const line=document.createElement('p');line.className='sequence';line.textContent=pv.join('  ')+' · глубина '+r.d;
-          node.append(h,desc,line,btn('Сыграть '+m.san,()=>next(m.san)));body.append(node);
+          node.append(h,desc,line,details,btn('Сыграть '+m.san,()=>next(m.san)));body.append(node);
         }
         const select=document.createElement('select');select.setAttribute('aria-label','Сравнить свой ход');
         select.add(new Option('Сравнить другой ход…',''));
-        for(const x of legal)if(!best.some(r=>r.m.san===x.san))select.add(new Option(x.san,uci(x)));
+        for(const x of legal)if(!best.some(r=>r.m.san===x.san))select.add(new Option(x.san+' — '+readMove(x),uci(x)));
         select.onchange=()=>{if(select.value){run.disabled=true;timer=setTimeout(fail,15000);search(legal.find(x=>uci(x)===select.value))}};
         if(select.length>1)body.append(select);
       };
       send('uci');
     }
+  };
+})();
+
+</script>
+  <script>
+(function(){
+  function tag(pgn,name){
+    return pgn.match(new RegExp('^\\s*\\['+name+'\\s+"([^"]*)"\\s*\\]','m'))?.[1]||'';
+  }
+  window.parseGame=pgn=>{
+    if(pgn.length>500000||tag(pgn,'FEN')||/\[Event\s+"/g.test(pgn.replace(/\[Event\s+"/,'')))
+      throw Error('Вставь одну обычную партию из начальной позиции.');
+    const raw=pgn.replace(/^\s*\[.*\]\s*$/gm,' ').replace(/\{[^}]*\}|;[^\n]*/g,' ');
+    let line='',depth=0;
+    for(const c of raw){
+      if(c==='(')depth++;
+      else if(c===')')depth--;
+      else if(!depth)line+=c;
+      if(depth<0)break;
+    }
+    if(depth)throw Error('Проверь скобки в PGN.');
+    const game=new ChessGame(),moves=[];
+    for(const token of line.replace(/\$\d+|\d+\.+|[!?]/g,' ').trim().split(/\s+/)){
+      if(!token||/^(1-0|0-1|1\/2-1\/2|\*)$/.test(token))break;
+      const m=game.move(token.replace(/0/g,'O'));
+      if(!m||moves.length>=1200)throw Error('Не удалось прочитать ход '+(1+(moves.length>>1))+' · '+token.slice(0,20));
+      moves.push(m);
+    }
+    if(!moves.length)throw Error('Вставь PGN или список ходов.');
+    return moves;
+  };
+  function node(type,text='',cls=''){
+    const e=document.createElement(type);e.className=cls;e.textContent=text;return e;
+  }
+  async function request(path){
+    const res=await fetch('https://api.chess.com/pub/player/'+path,{credentials:'omit'});
+    if(!res.ok)throw Error(res.status===404?'Игрок или архив не найден. Проверь ник.':'Архив временно недоступен.');
+    return res.json();
+  }
+  window.myGames=({screen,btn,home,position,explore})=>{
+    let imported=[],nick='',months=[],month='',games=[],pgn='',side='white',moves=[],report=null,index=0;
+    try{nick=localStorage.getItem('chesscom')||''}catch{}
+    function library(){
+      const el=screen('Мои партии',home);
+      const form=node('section','','card-block analysis');
+      const input=node('input'),select=node('select'),status=node('small'),list=node('div');
+      input.placeholder='Ник на Chess.com';input.value=nick;input.autocapitalize='none';
+      input.setAttribute('aria-label',input.placeholder);
+      select.setAttribute('aria-label','Месяц');
+      const load=btn('Загрузить партии',()=>fetchGames(true),true);
+      form.append(node('strong','Chess.com'),input,load,node('small','Только публичные партии. Ник сохранится на этом устройстве. Свежие игры могут появиться с задержкой.'),select,status,list);
+      const paste=node('section','','card-block analysis'),area=node('textarea'),file=node('input'),msg=node('small');
+      area.rows=4;area.placeholder='1. e4 c5 2. Nf3 d6 …';area.value=imported.length>1?'':pgn;
+      file.type='file';file.accept='.pgn,.txt';
+      file.onchange=async()=>{
+        try{if(file.files[0].size>5000000)throw Error();area.value=await file.files[0].text();readArchive()}
+        catch{msg.textContent='Выбери PGN до 5 МБ.'}
+      };
+      function open(text){
+        try{
+          moves=parseGame(text);pgn=text;report=null;index=0;
+          side=nick&&tag(text,'Black').toLowerCase()===nick?'black':'white';
+          review();
+        }catch(e){msg.textContent=e.message;msg.scrollIntoView()}
+      }
+      const archive=node('div');
+      function drawArchive(){
+        archive.replaceChildren();
+        if(imported.length<2)return;
+        archive.append(node('strong','Партий в PGN · '+imported.length));
+        let i=0;
+        function more(){
+          for(const text of imported.slice(i,i+15)){
+            const label=(++i)+'. '+(tag(text,'White')||'Белые')+' — '+(tag(text,'Black')||'Чёрные')+' · '+tag(text,'Result');
+            archive.append(btn(label,()=>open(text)));
+          }
+          if(i<imported.length){
+            const next=btn('Ещё партии',()=>{next.remove();more()});archive.append(next);
+          }
+        }
+        more();
+      }
+      function readArchive(){
+        msg.textContent='';
+        if(area.value.length>5000000){msg.textContent='Выбери PGN до 5 МБ.';return}
+        imported=area.value.trim().split(/(?=^\[Event\s+")/m);
+        drawArchive();
+        if(imported.length===1)open(imported[0]);
+      }
+      drawArchive();
+      paste.append(node('strong','Вставить партию или открыть файл'),node('small','На Chess.com открой завершённую партию, выбери «Поделиться» и скопируй PGN. Подойдут и список ходов, и файл с несколькими партиями.'),area,file,btn('Открыть PGN',readArchive),msg,archive);
+      el.append(form,paste);
+      function draw(){
+        select.replaceChildren();select.hidden=!months.length;
+        for(const m of months)select.add(new Option(m,m,false,m===month));
+        list.replaceChildren();
+        if(!month)return;
+        status.textContent='Обычных партий за месяц · '+games.length;
+        let count=0;
+        function page(){
+          for(const g of games.slice(count,count+10)){
+            const label=new Date(g.end_time*1000).toLocaleDateString('ru')+' · '+g.white.username+' — '+g.black.username+' · '+tag(g.pgn,'Result');
+            list.append(btn(label,()=>open(g.pgn)));
+          }
+          count+=10;
+          if(count<games.length){const more=btn('Ещё партии',()=>{more.remove();page()});list.append(more)}
+        }
+        page();
+      }
+      async function fetchGames(refresh){
+        input.disabled=select.disabled=load.disabled=true;list.replaceChildren();status.textContent='Читаю архив…';
+        try{
+          if(refresh){
+            const name=input.value.trim().toLowerCase();
+            if(!/^[a-z0-9_-]{1,50}$/.test(name))throw Error('Укажи ник без адреса сайта.');
+            const data=await request(name+'/games/archives');
+            months=data.archives.map(s=>s.slice(-7)).filter(s=>/^\d{4}\/\d{2}$/.test(s)).reverse();
+            nick=name;month=months[0];games=[];draw();
+            try{localStorage.setItem('chesscom',nick)}catch{}
+            if(!month){status.textContent='Публичных партий пока нет.';return}
+          }
+          status.textContent='Загружаю партии…';
+          const data=await request(nick+'/games/'+month);
+          games=data.games.filter(g=>g.rules==='chess'&&g.pgn).reverse();draw();
+        }catch(e){status.textContent=(e instanceof TypeError?'Браузер не получил архив Chess.com.':e.message)+' Можно вставить PGN ниже.'}
+        finally{input.disabled=select.disabled=load.disabled=false}
+      }
+      select.onchange=()=>{month=select.value;games=[];fetchGames(false)};
+      draw();
+    }
+    function review(){
+      const el=screen('Разбор партии',library),current=moves[index];
+      const path=moves.slice(0,index).map(m=>m.san);
+      const branch=s=>explore([...path,s],side,null,review);
+      const nav=node('div','','switches');
+      function go(i){index=i;review()}
+      const jump=node('select');jump.setAttribute('aria-label','Перейти к позиции');
+      moves.forEach((m,i)=>jump.add(new Option((1+(i>>1))+(i%2?'… ':'. ')+m.san,i)));
+      jump.add(new Option('Финал',moves.length));jump.value=index;jump.onchange=()=>go(+jump.value);
+      const prev=btn('‹ Назад',()=>go(index-1)),next=btn('Вперёд ›',()=>go(index+1));
+      prev.disabled=!index;next.disabled=!current;
+      nav.append(prev,jump,next);
+      el.append(node('strong',(tag(pgn,'White')||'Белые')+' — '+(tag(pgn,'Black')||'Чёрные')+'  '+tag(pgn,'Result')),nav);
+      position(el,path,side,branch);
+      const box=node('section','','card-block analysis');
+      el.append(box);
+      if(current)box.append(node('strong',(current.color==='w'?'Белые':'Чёрные')+' сыграли '+current.san+' — '+readMove(current)),btn('Сравнить этот ход со Stockfish',()=>explore(path,side,current.san,review)));
+      const toggle=btn('Я играю за '+(side==='white'?'белых':'чёрных')+' · сменить',()=>{side=side==='white'?'black':'white';review()});
+      const progress=node('small','Быстрая проверка на устройстве. Оставайся на этом экране до конца расчёта.');
+      if(!report){
+        const run=btn('Найти ошибки во всей партии',()=>{
+          run.disabled=true;
+          scanGame(moves,(i,n)=>progress.textContent='Stockfish · проверено '+i+' из '+n,
+            rows=>{report=rows;review()},()=>{run.disabled=false;progress.textContent='Движок недоступен. Попробуй ещё раз.'});
+        },true);
+        box.append(run,progress);
+      }
+      box.append(toggle);
+      if(!report)return;
+      const fmt=v=>Math.abs(v)===10000?(v>0?'мат сопернику':'мат нам'):(v>0?'+':'')+(v/100).toFixed(2);
+      const turns=report.filter(r=>moves[r.i].color===side[0]);
+      const drops=turns.filter(r=>r.loss>=80).sort((a,b)=>b.loss-a.loss);
+      box.append(node('strong','Стоит проверить · '+drops.length+' из '+turns.length+' ходов'),
+        node('small','Показаны падения оценки на 0,8 пешки и больше с точки зрения выбранного цвета. Это приблизительный расчёт. Открой момент и сравни варианты глубже.'));
+      for(const r of drops){
+        const m=moves[r.i];
+        const label=(1+(r.i>>1))+(r.i%2?'… ':'. ')+m.san+' · '+fmt(r.score)+' → '+fmt(r.after)+' · проверить '+r.best;
+        box.append(btn(label,()=>go(r.i),index===r.i));
+      }
+    }
+    library();
   };
 })();
 
@@ -2321,10 +2557,18 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
       const queue=[...mix(review),...mix(fresh),...pool.filter(c=>!due(c)&&stats(c)[2]).sort((a,b)=>stats(a)[1]-stats(b)[1])];
       launch.append(btn('Начать серию · 5 позиций',()=>session(queue.slice(0,5)),true));
       if(review.length)launch.append(btn('Повторить трудные',()=>session(review.slice(0,10))));
-      panel.append(btn('Репертуар за чёрных · 10 уроков  ›',repertoire),btn('Разбор на доске · Stockfish  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
+      panel.append(btn('Мои партии · Chess.com и PGN  ›',()=>myGames({screen,btn,home,position,explore})),btn('Репертуар за чёрных · 10 уроков  ›',repertoire),btn('Разбор на доске · Stockfish  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
       const guide=document.createElement('details');guide.className='card-block';
       guide.innerHTML='<summary>Как тренироваться с рейтинга 750</summary><p><b>1. Перестань отдавать фигуры.</b> Решай пять стартовых позиций в день. Перед ходом проверь, что соперник сможет взять после него.</p><p><b>2. Собери репертуар.</b> Белыми начни с e4 и итальянской партии против e5. Чёрными отвечай на e4 ходом c5, на d4 — d5. В разборе на доске проверь другие ответы.</p><p><b>3. Переноси знания в партии.</b> Играй с контролем 15+10. После партии восстанови первые ходы, найди момент, когда потерял план. Отдельно решай задачи на тактику и практикуй окончания.</p><p>После трёх успешных повторений в разные дни позиция закреплена. Интервалы — 1, 3, 7, 14 и 30 дней. После подсказки или промаха повтори сегодня. Прогресс ответов хранится на этом устройстве.</p>';
-      panel.append(guide);
+      const help=document.createElement('details');help.className='card-block';
+      help.innerHTML='<summary>Как читать ходы · Bxe5, Nf3, O-O</summary><p>B — слон, R — ладья, N — конь, Q — ферзь, K — король. У пешки нет заглавной буквы.</p><p>В Bxe5 слон берёт фигуру на e5. Буква e обозначает вертикаль, цифра 5 — горизонталь. В bxa5 пешка с вертикали b берёт на a5. Nf3 — конь идёт на f3.</p><p>+ означает шах, # — мат, =Q — превращение в ферзя. O-O — короткая рокировка, O-O-O — длинная.</p>';
+      panel.append(help,guide);
+      const id=window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+      if(id){
+        const reminder=document.createElement('details');reminder.className='card-block';
+        reminder.innerHTML='<summary>Ежедневное напоминание</summary><p>Для настройки владельцем бота нажми /start в его личном чате. Твой номер для TELEGRAM_CHAT_ID</p>';
+        reminder.append(String(id));panel.append(reminder);
+      }
     }
     function screen(title,back){
       const el=frame(title);
@@ -2336,6 +2580,12 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
       const game=new ChessGame(); path.forEach(s=>game.move(s));
       const note=document.createElement('div'); note.className='sequence';note.textContent=notation(path)||'Начальная позиция';
       const box=document.createElement('div'); el.append(note,box);
+      const last=game.history({verbose:true}).at(-1);
+      if(last)note.textContent=(last.color==='w'?'Белые':'Чёрные')+' · '+last.san+' — '+readMove(last);
+      if(path.length>1){
+        const log=document.createElement('details');
+        log.innerHTML='<summary>История ходов</summary>';log.append(notation(path));el.append(log);
+      }
       const board=new Board(box,{onSquare:click});board.setOrientation(side);
       let selected=null,targets=[],locked=false;
       function render(extra={}){
@@ -2415,13 +2665,13 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
       }
       round();
     }
-    function explore(path,orientation='white',compare){
-      const el=screen('Разбор на доске',home);
+    function explore(path,orientation='white',compare,back=home){
+      const el=screen('Разбор на доске',back);
       const c=cards.get(path.join(' '));
-      const next=s=>explore([...path,s],orientation);
+      const next=s=>explore([...path,s],orientation,null,back);
       const p=position(el,path,orientation,next);
       const controls=document.createElement('div'); controls.className='switches';
-      controls.append(btn('В начало',()=>explore([],orientation)),btn('Ход назад',()=>explore(path.slice(0,-1),orientation)),btn('Перевернуть',()=>explore(path,orientation==='white'?'black':'white')));
+      controls.append(btn('В начало',()=>explore([],orientation,null,back)),btn('Ход назад',()=>explore(path.slice(0,-1),orientation,null,back)),btn('Перевернуть',()=>explore(path,orientation==='white'?'black':'white',null,back)));
       el.append(controls);
       analysisPanel(el,p,next,c,btn,compare);
       if(!p.game.legal().length)return;
@@ -2477,7 +2727,7 @@ if(typeof module!=='undefined')module.exports=courses;else root.blackCourses=cou
             const [n,d,r]=stats(c);
             if(d<=day())save([Math.min(n+1,5),day()+[1,3,7,14,30][Math.min(n,4)],r+1]);
           }
-          message((shown?'Разбор':helped?'Нашёл ответ':'Верно')+' · '+a.san,a.why);
+          message((shown?'Разбор':helped?'Нашёл ответ':'Верно')+' · '+a.san,readMove(p.game.history({verbose:true}).at(-1))+'. '+a.why);
           const extra=document.createElement('details');extra.className='card-block';
           extra.innerHTML='<summary>Сравнить ответы</summary>';
           for(const x of [...c.answers,...c.other.filter(good)]){

@@ -35,10 +35,18 @@
       const queue=[...mix(review),...mix(fresh),...pool.filter(c=>!due(c)&&stats(c)[2]).sort((a,b)=>stats(a)[1]-stats(b)[1])];
       launch.append(btn('Начать серию · 5 позиций',()=>session(queue.slice(0,5)),true));
       if(review.length)launch.append(btn('Повторить трудные',()=>session(review.slice(0,10))));
-      panel.append(btn('Репертуар за чёрных · 10 уроков  ›',repertoire),btn('Разбор на доске · Stockfish  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
+      panel.append(btn('Мои партии · Chess.com и PGN  ›',()=>myGames({screen,btn,home,position,explore})),btn('Репертуар за чёрных · 10 уроков  ›',repertoire),btn('Разбор на доске · Stockfish  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
       const guide=document.createElement('details');guide.className='card-block';
       guide.innerHTML='<summary>Как тренироваться с рейтинга 750</summary><p><b>1. Перестань отдавать фигуры.</b> Решай пять стартовых позиций в день. Перед ходом проверь, что соперник сможет взять после него.</p><p><b>2. Собери репертуар.</b> Белыми начни с e4 и итальянской партии против e5. Чёрными отвечай на e4 ходом c5, на d4 — d5. В разборе на доске проверь другие ответы.</p><p><b>3. Переноси знания в партии.</b> Играй с контролем 15+10. После партии восстанови первые ходы, найди момент, когда потерял план. Отдельно решай задачи на тактику и практикуй окончания.</p><p>После трёх успешных повторений в разные дни позиция закреплена. Интервалы — 1, 3, 7, 14 и 30 дней. После подсказки или промаха повтори сегодня. Прогресс ответов хранится на этом устройстве.</p>';
-      panel.append(guide);
+      const help=document.createElement('details');help.className='card-block';
+      help.innerHTML='<summary>Как читать ходы · Bxe5, Nf3, O-O</summary><p>B — слон, R — ладья, N — конь, Q — ферзь, K — король. У пешки нет заглавной буквы.</p><p>В Bxe5 слон берёт фигуру на e5. Буква e обозначает вертикаль, цифра 5 — горизонталь. В bxa5 пешка с вертикали b берёт на a5. Nf3 — конь идёт на f3.</p><p>+ означает шах, # — мат, =Q — превращение в ферзя. O-O — короткая рокировка, O-O-O — длинная.</p>';
+      panel.append(help,guide);
+      const id=window.Telegram?.WebApp?.initDataUnsafe?.user?.id;
+      if(id){
+        const reminder=document.createElement('details');reminder.className='card-block';
+        reminder.innerHTML='<summary>Ежедневное напоминание</summary><p>Для настройки владельцем бота нажми /start в его личном чате. Твой номер для TELEGRAM_CHAT_ID</p>';
+        reminder.append(String(id));panel.append(reminder);
+      }
     }
     function screen(title,back){
       const el=frame(title);
@@ -50,6 +58,12 @@
       const game=new ChessGame(); path.forEach(s=>game.move(s));
       const note=document.createElement('div'); note.className='sequence';note.textContent=notation(path)||'Начальная позиция';
       const box=document.createElement('div'); el.append(note,box);
+      const last=game.history({verbose:true}).at(-1);
+      if(last)note.textContent=(last.color==='w'?'Белые':'Чёрные')+' · '+last.san+' — '+readMove(last);
+      if(path.length>1){
+        const log=document.createElement('details');
+        log.innerHTML='<summary>История ходов</summary>';log.append(notation(path));el.append(log);
+      }
       const board=new Board(box,{onSquare:click});board.setOrientation(side);
       let selected=null,targets=[],locked=false;
       function render(extra={}){
@@ -129,13 +143,13 @@
       }
       round();
     }
-    function explore(path,orientation='white',compare){
-      const el=screen('Разбор на доске',home);
+    function explore(path,orientation='white',compare,back=home){
+      const el=screen('Разбор на доске',back);
       const c=cards.get(path.join(' '));
-      const next=s=>explore([...path,s],orientation);
+      const next=s=>explore([...path,s],orientation,null,back);
       const p=position(el,path,orientation,next);
       const controls=document.createElement('div'); controls.className='switches';
-      controls.append(btn('В начало',()=>explore([],orientation)),btn('Ход назад',()=>explore(path.slice(0,-1),orientation)),btn('Перевернуть',()=>explore(path,orientation==='white'?'black':'white')));
+      controls.append(btn('В начало',()=>explore([],orientation,null,back)),btn('Ход назад',()=>explore(path.slice(0,-1),orientation,null,back)),btn('Перевернуть',()=>explore(path,orientation==='white'?'black':'white',null,back)));
       el.append(controls);
       analysisPanel(el,p,next,c,btn,compare);
       if(!p.game.legal().length)return;
@@ -191,7 +205,7 @@
             const [n,d,r]=stats(c);
             if(d<=day())save([Math.min(n+1,5),day()+[1,3,7,14,30][Math.min(n,4)],r+1]);
           }
-          message((shown?'Разбор':helped?'Нашёл ответ':'Верно')+' · '+a.san,a.why);
+          message((shown?'Разбор':helped?'Нашёл ответ':'Верно')+' · '+a.san,readMove(p.game.history({verbose:true}).at(-1))+'. '+a.why);
           const extra=document.createElement('details');extra.className='card-block';
           extra.innerHTML='<summary>Сравнить ответы</summary>';
           for(const x of [...c.answers,...c.other.filter(good)]){

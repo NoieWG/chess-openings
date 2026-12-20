@@ -204,3 +204,11 @@ summary{cursor:pointer;font-weight:600}
 .analysis a {color:var(--accent)}
 .analysis > div > div {border-top:1px solid var(--border);margin:12px 0;padding-top:12px}
 .analysis .sequence {margin-bottom:10px;color:var(--hint)}
+.analysis input,.analysis textarea,.reply select {font:inherit;min-width:0;width:100%;max-width:100%;border-radius:10px;border:1px solid var(--border);background:transparent;color:inherit;padding:10px}
+.reply select {width:auto;max-width:100%}
+.reply .switches select {max-width:38%}
+.analysis {grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.analysis details {margin:8px 0 14px}
+.analysis details p {margin:6px 0}
+.analysis .btn:disabled,.switches .btn:disabled {opacity:.5}
+.analysis > div > .btn {margin:4px 0;text-align:left}
