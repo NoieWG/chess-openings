@@ -36,6 +36,7 @@
       launch.append(btn('Начать серию · 5 позиций',()=>session(queue.slice(0,5)),true));
       if(review.length)launch.append(btn('Повторить трудные',()=>session(review.slice(0,10))));
       const gameUI={screen,btn,home,position,explore};
+      panel.append(btn('Живая тренировка · 1200–2000  ›',()=>liveCoach(gameUI)));
       latestCard(panel,gameUI);
       panel.append(btn('Мои партии · Chess.com и PGN  ›',()=>myGames(gameUI)),btn('Репертуар за чёрных · 10 уроков  ›',repertoire),btn('Разбор на доске · Stockfish  ›',()=>explore([])),btn('С нуля · уроки и итальянская партия  ›',basics),btn('Каталог дебютов  ›',catalog));
       const guide=document.createElement('details');guide.className='card-block';

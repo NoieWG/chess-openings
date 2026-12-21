@@ -86,7 +86,7 @@
     };
     timer=setTimeout(fail,45000);send('uci');return cancel;
   };
-  function explain(game,m,book){
+  function explain(game,m,book,fallback){
     const facts=[];
     if(m.san.endsWith('#'))return 'Мат. Король под шахом, и легальной защиты нет.';
     if(book)facts.push(book);
@@ -110,8 +110,52 @@
     if(fresh.length)facts.push('Появляется нападение на '+fresh.map(i=>names[game.sq[i].t]+' '+ 'abcdefgh'[i%8]+(8-(i>>3))).join(', ')+'.');
     if(!facts.length && ['n','b'].includes(m.piece) && m.from[1]===(m.color==='w'?'1':'8'))facts.push('Лёгкая фигура выходит с первой линии. Проверь, как она участвует в борьбе за центр.');
     game.undo();
-    return facts.join(' ')||'Сравни продолжения ниже. Обрати внимание, что соперник может взять или атаковать в ответ.';
+    return facts.join(' ')||fallback||'Сравни продолжения ниже. Обрати внимание, что соперник может взять или атаковать в ответ.';
   }
+  // Evaluate without a handicap, then let Stockfish choose the actual training move.
+  // In limited mode the first PV can differ from bestmove.
+  window.liveSearch=(game,level,meter,done,error)=>{
+    cancel();
+    const moves=game.history({verbose:true}).map(uci);
+    const legal=game.moves({verbose:true});
+    const depths={1200:3,1500:12,1700:14,2000:16};
+    let closed=false,worker,timer,choosing=false,score;
+    cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate()};
+    function fail(){if(!closed){cancel();error()}}
+    if(!Object.hasOwn(depths,level)||!legal.length)return fail();
+    try{worker=new Worker(new URL(file,base))}catch{return fail()}
+    worker.onerror=fail;
+    const send=s=>worker.postMessage(s);
+    function search(cmd){
+      send('position startpos'+(moves.length?' moves '+moves.join(' '):''));
+      send(cmd);
+    }
+    worker.onmessage=({data})=>{
+      if(closed)return;
+      if(data==='uciok'){send('setoption name Hash value 16');send('isready');return}
+      if(data==='readyok')return search('go nodes 18000');
+      if(!choosing){
+        const match=data.match(/ score (cp|mate) (-?\d+)/);
+        if(match)score=match[1]==='mate'?[Math.sign(+match[2])*10000,+match[2]]:[+match[2]];
+      }
+      if(!data.startsWith('bestmove '))return;
+      if(!choosing){
+        if(!score)return fail();
+        meter(...score);choosing=true;
+        send('ucinewgame');
+        if(level===1200)send('setoption name Skill Level value 0');
+        else{
+          send('setoption name UCI_LimitStrength value true');
+          send('setoption name UCI_Elo value '+level);
+        }
+        return search('go depth '+depths[level]+' movetime '+(level===1200?150:950));
+      }
+      const pick=legal.find(m=>uci(m)===data.split(' ')[1]);
+      if(!pick)return fail();
+      cancel();done(pick,explain(game,pick,null,'Перед ходом проверь, какие шахи и взятия будут у соперника в ответ.'));
+    };
+    timer=setTimeout(fail,30000);send('uci');
+  };
   window.analysisPanel=function(el,p,next,card,btn,compare,update,onBest){
     let played=compare;
     const history=p.game.history({verbose:true});

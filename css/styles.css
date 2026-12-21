@@ -221,3 +221,7 @@ summary{cursor:pointer;font-weight:600}
 .eval-track {position:relative;height:10px;border-radius:5px;margin-top:4px;overflow:hidden;background:#212934;border:1px solid #858e98}
 .eval-track div {background:#fff;height:100%;transition:width .16s}
 .eval-track:after {content:'';position:absolute;inset:0 auto 0 50%;width:2px;background:#9ca6b0}
+.live-settings {display:grid;gap:6px}
+.live-settings .switches {padding:3px;border-radius:14px;background:var(--section)}
+.live-settings .btn {margin:0;border:0;background:transparent;padding:9px 4px}
+.live-settings .btn[aria-pressed=true] {background:var(--accent);color:var(--accent-text)}
