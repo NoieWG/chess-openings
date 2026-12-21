@@ -2,10 +2,10 @@
   const node=(tag,cls='',text='')=>{
     const el=document.createElement(tag);el.className=cls;el.textContent=text;return el;
   };
-  const levels=[1200,1500,1700,2000];
+  const levels=Object.keys(hintNodes).map(Number);
   window.liveCoach=ui=>{
     const {screen,btn,home,position,explore}=ui;
-    let level=1200,mode='coach',side='white',path=[],future=[],delay;
+    let level=1700,mode='coach',side='white',path=[],future=[],delay;
     try{
       const saved=+localStorage.getItem('live-level');
       if(levels.includes(saved))level=saved;
@@ -23,6 +23,7 @@
         return group;
       }
       settings.append(options([['coach','Подсказки'],['bot','Против бота']],mode,v=>mode=v),
+        node('small','',mode==='bot'?'Уровень соперника · подсказки без ослабления навыка':'Уровень подсказок · условная шкала'),
         options(levels.map(x=>[x,String(x)]),level,v=>{
           level=v;try{localStorage.setItem('live-level',String(v))}catch{}
         }));
@@ -63,7 +64,7 @@
         note.textContent=mode==='coach'?'Подбираю ход…':auto?'Ход '+color+'.':'Сделай ход на доске или попроси подсказку.';
         const hint=btn('Показать подсказку',()=>{});
         if(mode==='bot'&&!auto){hint.disabled=true;card.append(hint)}
-        liveSearch(game,level,meter,(move,why)=>{
+        liveSearch(game,level,meter,(move,why,depth)=>{
           if(!el.isConnected)return;
           if(auto){
             delay=setTimeout(()=>{if(el.isConnected)advance(move.san)},350);
@@ -73,6 +74,7 @@
             hint.remove();
             p.render({arrows:[{from:move.from,to:move.to,kind:'main'}]});
             note.replaceChildren(node('strong','',move.san+' — '+readMove(move)),node('p','',why));
+            if(depth&&depth<245&&!move.san.endsWith('#'))note.append(node('small','','Stockfish · глубина '+depth+' полуходов'));
             card.append(btn('Сыграть '+move.san,()=>advance(move.san),true));
           }
           if(mode==='coach')reveal();
@@ -82,7 +84,7 @@
           label.textContent='Не удалось запустить Stockfish';
           note.textContent='Проверь соединение и попробуй ещё раз.';
           card.append(btn('Повторить',play));
-        });
+        },auto);
       }
       const actions=node('div','switches');
       if(path.length){
@@ -94,7 +96,7 @@
       }
       el.append(actions);
       const help=node('details','card-block');
-      help.innerHTML='<summary>Как работают уровни?</summary><p>В режиме подсказок ты ходишь за обе стороны. В партии против бота по умолчанию ты играешь белыми. Можно сменить цвет или уровень прямо в позиции.</p><p>Числа обозначают примерную силу, они не привязаны к рейтингу Chess.com. На 1200 используется минимальный навык и короткий расчёт. На остальных уровнях включено ограничение Elo в Stockfish.</p><p>Шкала показывает независимую оценку позиции. Тренировочная подсказка может быть неточной. Чтобы проверить её, открой полный разбор.</p>';
+      help.innerHTML='<summary>Как работают уровни?</summary><p>В режиме подсказок ты ходишь за обе стороны. В партии против бота по умолчанию ты играешь белыми. Можно сменить цвет или уровень прямо в позиции.</p><p>Для подсказок Stockfish выбирает лучший найденный ход. Чем выше уровень, тем больше позиций движок проверяет. Даже при игре с ботом подсказка рассчитывается отдельно.</p><p>Числа — условные ступени тренировки. Они не измерены по шкале Chess.com. Бот может намеренно ошибаться. Для 1200 используется минимальный навык, для остальных уровней — ограничение Elo движка.</p><p>Шкала перевеса использует одинаковый быстрый расчёт для всех уровней. Для сравнения вариантов открой полный разбор.</p>';
       el.append(help);
     }
     play();

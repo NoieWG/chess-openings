@@ -14,7 +14,7 @@ global.Worker=class {
 for(const level of [1200,1500,1700,2000]){
   const game=new ChessGame();
   let chosen,score;
-  liveSearch(game,level,v=>score=v,m=>chosen=m.san,assert.fail);
+  liveSearch(game,level,v=>score=v,m=>chosen=m.san,assert.fail,true);
   worker.emit('uciok');worker.emit('readyok');
   worker.emit('info depth 10 score cp 35 pv e2e4');
   worker.emit('bestmove e2e4');
@@ -28,6 +28,22 @@ for(const level of [1200,1500,1700,2000]){
   assert.equal(game.history().length,0);
   assert(worker.closed);
 }
+for(const level of [1200,1500,1700,2000]){
+  const game=new ChessGame();
+  let chosen,depth;
+  liveSearch(game,level,()=>{},(move,why,d)=>{chosen=move.san;depth=d},assert.fail);
+  worker.emit('uciok');worker.emit('readyok');
+  worker.emit('info depth 11 score cp 30 pv e2e4');
+  worker.emit('bestmove e2e4');
+  assert(worker.log.includes('setoption name Skill Level value 20'));
+  assert(!worker.log.some(s=>/UCI_Elo|LimitStrength value true|Skill Level value 0/.test(s)));
+  assert.equal(worker.log.at(-1),'go nodes '+hintNodes[level]);
+  worker.emit('info depth 16 multipv 1 score cp 32 pv d2d4');
+  worker.emit('bestmove d2d4');
+  assert.equal(chosen,'d4');
+  assert.equal(depth,16);
+}
+assert(hintNodes[1200]<hintNodes[1500]&&hintNodes[1500]<hintNodes[1700]&&hintNodes[1700]<hintNodes[2000]);
 liveSearch(new ChessGame(),1200,assert.fail,assert.fail,assert.fail);
 stopAnalysis();worker.emit('bestmove e2e4');assert(worker.closed);
 console.log('Live coach level, evaluation and cancellation tests passed');

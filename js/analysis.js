@@ -112,14 +112,15 @@
     game.undo();
     return facts.join(' ')||fallback||'Сравни продолжения ниже. Обрати внимание, что соперник может взять или атаковать в ответ.';
   }
-  // Evaluate without a handicap, then let Stockfish choose the actual training move.
-  // In limited mode the first PV can differ from bestmove.
-  window.liveSearch=(game,level,meter,done,error)=>{
+  // Training presets are search budgets, not measured player ratings.
+  // Only the opponent uses Stockfish's randomized skill handicap.
+  window.hintNodes=Object.freeze({1200:4000,1500:25000,1700:120000,2000:500000});
+  window.liveSearch=(game,level,meter,done,error,opponent=false)=>{
     cancel();
     const moves=game.history({verbose:true}).map(uci);
     const legal=game.moves({verbose:true});
     const depths={1200:3,1500:12,1700:14,2000:16};
-    let closed=false,worker,timer,choosing=false,score;
+    let closed=false,worker,timer,choosing=false,score,depth;
     cancel=()=>{closed=true;clearTimeout(timer);worker?.terminate()};
     function fail(){if(!closed){cancel();error()}}
     if(!Object.hasOwn(depths,level)||!legal.length)return fail();
@@ -133,7 +134,15 @@
     worker.onmessage=({data})=>{
       if(closed)return;
       if(data==='uciok'){send('setoption name Hash value 16');send('isready');return}
-      if(data==='readyok')return search('go nodes 18000');
+      if(data==='readyok'){
+        send('setoption name UCI_LimitStrength value false');
+        send('setoption name Skill Level value 20');
+        return search('go nodes 18000');
+      }
+      if(choosing&&!opponent){
+        const info=data.match(/^info depth (\d+).*? score (cp|mate) (-?\d+)/);
+        if(info)depth=+info[1];
+      }
       if(!choosing){
         const match=data.match(/ score (cp|mate) (-?\d+)/);
         if(match)score=match[1]==='mate'?[Math.sign(+match[2])*10000,+match[2]]:[+match[2]];
@@ -143,6 +152,7 @@
         if(!score)return fail();
         meter(...score);choosing=true;
         send('ucinewgame');
+        if(!opponent)return search('go nodes '+hintNodes[level]);
         if(level===1200)send('setoption name Skill Level value 0');
         else{
           send('setoption name UCI_LimitStrength value true');
@@ -152,7 +162,7 @@
       }
       const pick=legal.find(m=>uci(m)===data.split(' ')[1]);
       if(!pick)return fail();
-      cancel();done(pick,explain(game,pick,null,'Перед ходом проверь, какие шахи и взятия будут у соперника в ответ.'));
+      cancel();done(pick,explain(game,pick,null,'Перед ходом проверь, какие шахи и взятия будут у соперника в ответ.'),depth);
     };
     timer=setTimeout(fail,30000);send('uci');
   };
